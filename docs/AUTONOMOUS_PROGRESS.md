@@ -220,3 +220,62 @@ Existing persistent simulator restart, fee, and reservation tests now use the gu
 ### Next task
 
 Add lease-aware queue/fill runner entrypoints, pass the MonitorService's exact profile/wallet lease identity through them, and compose the same SQLite path in the Rust application bootstrap. Keep persistent automatic-copy execution blocked until that end-to-end path is tested.
+
+
+## 2026-11-29 — Preserve terminal paper reservation evidence on reopen
+
+- Repository: `santosreemangal-lgtm/Engen`
+- Canonical migration review: PR #48 (open, Draft, unmerged).
+- Verified dependency PR: #65 (open, Draft, unmerged).
+- Base branch: `feat/lease-aware-paper-copy-runner-20261128`.
+- Base SHA: `0e26fe9451b3b019d1ba32b3a07828a5fc5694f2`.
+- Feature branch: `fix/preserve-terminal-paper-reservations-20261129`.
+- Implementation commit: `b6a97df799ebea0c1563040a00003f65c283ef2d`.
+- Status: IMPLEMENTED; new feature-branch CI pending; local Cargo commands NOT TESTED.
+
+### Acceptance item
+
+A current-head source review found that `PaperSimulator::initialize_and_load()` executed a startup `DELETE FROM simulator_reservations` for rows whose order was no longer `CREATED`. This silently pruned persisted reservation evidence whenever the simulator reopened, contrary to the migration invariant that source-code migration/runtime startup must not delete or prune user paper data.
+
+### Change
+
+- Removed the startup DELETE. Terminal-order reservation rows remain in SQLite.
+- `load_reservations()` already loads only reservations joined to orders with status `CREATED`; that behavior is retained.
+- Updated the transactional `persisted_reserved_balance()` query to join `simulated_orders` and count only `CREATED` orders. Retained terminal reservation rows therefore do not consume available virtual balance.
+- No schema migration, table rewrite, order/fill deletion, or evidence cleanup was added.
+
+### Regression test
+
+- `reopening_preserves_terminal_reservation_evidence_without_counting_it`
+- Uses a disposable temporary SQLite database.
+- Creates a reserved order, marks only that fixture order `CANCELLED` while leaving its reservation row in place, then reopens the simulator.
+- Asserts the terminal order and reservation row remain present, the terminal reservation is not treated as active, and a new active order can reserve funds without counting the historical row.
+
+### Files changed
+
+- `Engen-main/Engen-main/rust-engine/src/paper_simulator.rs`
+  - Remove destructive startup reservation cleanup.
+  - Filter transactional reserved-balance calculations to active `CREATED` orders.
+  - Add the disposable-database regression test.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record this acceptance item, exact base/code SHA, CI baseline and remaining work.
+
+### Verification
+
+- Inspected the current Phase 1 audit, migration status, Phase 2 report, current PR stack, and full relevant PaperSimulator initialization/reservation-loading paths before editing.
+- PR #65 Run #688 (`46110796751`) completed SUCCESS on exact base head `0e26fe9451b3b019d1ba32b3a07828a5fc5694f2`: Rust formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2 and Phase 8 reference tests, dashboard/browser syntax, and Clippy passed.
+- Compare-commits confirms this feature branch is one commit ahead of the exact PR #65 base and changes only `paper_simulator.rs` at the implementation commit.
+- New feature-branch CI has not yet completed. Do not treat the new regression test as VERIFIED until Actions passes on the final PR head.
+- Local Cargo formatting/tests/Clippy: NOT TESTED in this GitHub-only execution.
+
+### Safety and limitations
+
+- Only the disposable regression fixture is mutated by the test.
+- No real user database was opened, modified, migrated, or pruned by this run.
+- No user order, fill, source-trade, audit, stale, pending, or review evidence was changed.
+- No dependency was added.
+- No live trading, signing, key handling, transaction construction for broadcast, broadcasting, merge, deployment, or cutover.
+
+### Next task
+
+After this PR's CI passes, continue the explicit Rust paper-copy application bootstrap gap identified by Phase 1: inspect the current profile/settings schema and CLI lifecycle, then add an opt-in paper-only runtime entrypoint that requires an explicit database path and exact profile/wallet scope. Keep Fresh-only order eligibility and same-database lease/freshness fencing; History results must never create orders. Do not claim production runtime acceptance until restart/fault E2E and the remaining migration gates pass.

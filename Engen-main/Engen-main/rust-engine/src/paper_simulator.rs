@@ -488,13 +488,8 @@ impl PaperSimulator {
                 );
             }
         }
-        transaction.execute(
-            "DELETE FROM simulator_reservations
-             WHERE order_id NOT IN (
-                 SELECT order_id FROM simulated_orders WHERE status='CREATED'
-             )",
-            [],
-        )?;
+        // Preserve terminal-order reservation rows as historical evidence. The active
+        // reservation loader and transactional balance checks include only CREATED orders.
         transaction.commit()?;
 
         self.load_orders_and_fills()?;
@@ -839,8 +834,11 @@ impl PaperSimulator {
         exclude_order_id: Option<&str>,
     ) -> Result<BigDecimal, PaperSimulatorError> {
         let mut statement = transaction.prepare(
-            "SELECT amount FROM simulator_reservations
-             WHERE mint=?1 AND (?2 IS NULL OR order_id<>?2)",
+            "SELECT r.amount
+             FROM simulator_reservations r
+             JOIN simulated_orders o ON o.order_id=r.order_id
+             WHERE r.mint=?1 AND o.status='CREATED'
+               AND (?2 IS NULL OR r.order_id<>?2)",
         )?;
         let rows = statement.query_map(params![mint, exclude_order_id], |row| {
             row.get::<_, String>(0)
@@ -3444,6 +3442,76 @@ mod tests {
                 "source_block_time":source_block_time
             })),
         }
+    }
+
+    #[test]
+    fn reopening_preserves_terminal_reservation_evidence_without_counting_it() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("terminal-reservation-evidence.db");
+        let terminal_order_id;
+        {
+            let mut simulator = PaperSimulator::open(&path, &virtual_cash()).unwrap();
+            let created = simulator
+                .create_order(CreateOrderRequest {
+                    signal_id: "terminal-reservation-evidence",
+                    side: "BUY",
+                    asset_mint: "TOKEN",
+                    quantity: "1",
+                    quote_mint: "USD",
+                    created_at: now(),
+                    details: Some(json!({"target_budget_usd":"90"})),
+                })
+                .unwrap();
+            terminal_order_id = created["order_id"].as_str().unwrap().to_string();
+            assert_eq!(simulator.reserved_balance("USD"), BigDecimal::from(90));
+        }
+
+        {
+            let connection = Connection::open(&path).unwrap();
+            let changed = connection
+                .execute(
+                    "UPDATE simulated_orders SET status='CANCELLED' WHERE order_id=?1",
+                    [&terminal_order_id],
+                )
+                .unwrap();
+            assert_eq!(changed, 1);
+            let retained: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM simulator_reservations WHERE order_id=?1",
+                    [&terminal_order_id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(retained, 1);
+        }
+
+        let mut reopened = PaperSimulator::open(&path, &BTreeMap::new()).unwrap();
+        assert_eq!(reopened.orders()[&terminal_order_id].status, "CANCELLED");
+        assert_eq!(reopened.reserved_balance("USD"), BigDecimal::zero());
+
+        let next = reopened
+            .create_order(CreateOrderRequest {
+                signal_id: "active-order-after-terminal-reservation",
+                side: "BUY",
+                asset_mint: "TOKEN",
+                quantity: "1",
+                quote_mint: "USD",
+                created_at: now(),
+                details: Some(json!({"target_budget_usd":"20"})),
+            })
+            .unwrap();
+        assert_eq!(next["status"], "CREATED");
+        assert_eq!(reopened.reserved_balance("USD"), BigDecimal::from(20));
+
+        let connection = Connection::open(&path).unwrap();
+        let retained: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM simulator_reservations WHERE order_id=?1",
+                [&terminal_order_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(retained, 1);
     }
 
     #[test]

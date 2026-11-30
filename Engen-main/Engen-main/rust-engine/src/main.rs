@@ -69,7 +69,7 @@ USAGE:\n\
   engen-engine validate-signature <TRANSACTION_SIGNATURE>\n\
   engen-engine classify-transaction <PUBLIC_WALLET> <TRANSACTION_JSON_FILE>\n\
   engen-engine scan-wallet-once --wallet <PUBLIC_ADDRESS> --signature-db <EXPLICIT_DB_PATH> [--limit <1..1000>]\n\
-  engen-engine paper-queue-once --profile-id <ID> --wallet <PUBLIC_ADDRESS> --database <EXPLICIT_DB_PATH> [--limit <1..50>] [--initial-usd <DECIMAL>]\\n\\
+  engen-engine paper-queue-once --profile-id <ID> --wallet <PUBLIC_ADDRESS> --database <EXPLICIT_DB_PATH> [--limit <1..50>] [--initial-usd <DECIMAL>]\n\
 \n\
 ENVIRONMENT:\n\
   ENGEN_RPC_URL                       Optional read-only HTTPS Solana RPC endpoint\n\
@@ -83,8 +83,8 @@ ENVIRONMENT:\n\
 SAFETY:\n\
   No transaction signing, private-key/seed handling, or transaction broadcasting exists.\n\
   scan-wallet-once requires an explicit SQLite path; it never guesses or opens data/ databases.\n\
-  paper-queue-once requires one explicit shared SQLite path, an active profile, and an associated public source wallet.\\n\\
-  paper-queue-once queues only eligible Fresh-lane signals; History never creates paper orders, and fills are not attempted by this command.\\n\\
+  paper-queue-once requires one explicit shared SQLite path, an active profile, and an associated public source wallet.\n\
+  paper-queue-once queues only eligible Fresh-lane signals; History never creates paper orders, and fills are not attempted by this command.\n\
   A blank paper ledger may receive the requested virtual USD starting balance; existing balances and order/fill evidence are preserved.\\n\\
   The first scan initializes a public-wallet baseline and normally returns no transactions.\n\
 "
@@ -334,6 +334,7 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
     let scan_simulator = Arc::clone(&simulator);
     let profile_id = profile.profile_id.clone();
     let starting_balance_for_scan = starting_balance.clone();
+    let scan_limit = options.limit;
 
     let service = MonitorService::new_with_lease_store_and_commit_context(
         PAPER_MONITOR_INTERVAL_SECONDS,
@@ -344,7 +345,7 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
                 &scan_client,
                 &scan_store,
                 wallet,
-                options.limit,
+                scan_limit,
                 false,
                 None,
             )
@@ -371,11 +372,11 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
             let report = json!({
                 "engine_mode":"read_only",
                 "monitoring":"one_shot",
-                "profile_id":profile_id,
+                "profile_id":profile_id.clone(),
                 "wallet":wallet,
                 "transactions_observed":results.len(),
                 "queued_orders":queued,
-                "initial_virtual_balance_usd":starting_balance_for_scan,
+                "initial_virtual_balance_usd":starting_balance_for_scan.clone(),
                 "initial_balance_action":initial_balance_action,
                 "paper_fill_execution":"not_attempted",
                 "queue_policy":"fresh_lane_only",

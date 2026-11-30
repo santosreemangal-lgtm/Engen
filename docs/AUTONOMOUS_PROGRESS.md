@@ -376,3 +376,53 @@ Add bounded, lease-aware execution of only the newly queued order IDs using read
 - First verify all configured Actions checks on the final PR #67 head.
 - If green, add a disposable-fixture local/mock-RPC end-to-end test covering active profile and wallet association → durable monitor lease → read-only scan → Fresh-only paper order queue → bounded worker shutdown.
 - Then implement bounded, lease-aware execution only for newly queued order IDs using read-only market snapshots, with missing/stale price, owner-loss, and restart-recovery tests. Keep the command explicitly one-shot and do not claim continuous runtime, dashboard parity, or production acceptance.
+
+
+## 2026-11-30 — Serialize first-time persistent paper balance initialization
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- PR: #67 (open, Draft, unmerged).
+- Feature branch: `feat/rust-paper-queue-bootstrap-20261130`.
+- Previous code/document head: `7cbc13196db0a65c3ec4b94d68dea38cf793a5be`.
+- PaperSimulator fix commit: `681aa36d61e584c4b57a1fc5555bf02d94f57550`.
+- Status: IMPLEMENTED; exact-head CI for the new commit/document update pending.
+
+### Finding
+
+Reviewing the new CLI's blank-ledger seed path found a cross-process TOCTOU gap in `PaperSimulator::set_initial_virtual_balance`: two simulator instances could both observe a blank in-memory snapshot, then the later writer's UPSERT could replace the first process's initial USD balance. The new CLI is opt-in and uses an explicit database path, but its initialization must still preserve a concurrently created balance.
+
+### Change
+
+- Move the persistent initialization decision inside a SQLite `IMMEDIATE` transaction.
+- Re-read `simulator_meta.initial_balance` and the requested persisted balance after obtaining the write transaction.
+- Treat an already-set matching USD balance as idempotent success and refresh the stale instance's in-memory balance.
+- Reject a different requested amount, a missing matching balance for existing metadata, or an existing balance without initial-balance metadata.
+- Check persisted filled orders and active reservations before first-time initialization.
+- Use plain `INSERT` for the balance and initial-balance metadata; do not use an UPSERT that can overwrite a concurrent or pre-existing row.
+- In-memory simulator behavior remains unchanged.
+
+### Regression tests
+
+- `stale_simulator_cannot_overwrite_initial_balance_seeded_by_another_instance`: two simulator instances open the same disposable SQLite file while blank; the first seeds 100 USD, the stale second cannot replace it with 200, and the same 100 value is accepted idempotently.
+- `initial_balance_seed_refuses_to_overwrite_an_existing_uninitialized_balance`: an existing USD balance without initial-balance metadata is retained and cannot be overwritten by initialization.
+- Both tests use disposable temporary SQLite files only.
+
+### Verification
+
+- Initial PR #67 Run #691 (`46349175412`) passed formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2/8 references, and dashboard/browser syntax; Clippy failed on one unnecessary clone.
+- The Clippy correction was committed as `e982293295710c268dc7c8658b8cc4ba5fba11e8`.
+- Exact-head Run #695 (`46349872375`) was launched for head `7cbc13196db0a65c3ec4b94d68dea38cf793a5be`; at the time of this follow-up, formatting, Rust tests, and read-only RPC smoke had passed, with Python reference checks still running. This run does not include the balance-initialization change below.
+- The balance initialization fix is committed on PR #67. A new exact-head Actions run after the final progress-document commit is required.
+- Local Cargo formatting/tests/Clippy: NOT TESTED in this GitHub-only execution.
+
+### Safety and remaining gaps
+
+- The change prevents a stale process-local snapshot from overwriting a newly persisted starting balance.
+- No real user database was opened or modified by this automation.
+- No reservation, order, fill, source-trade, stale, pending/review or audit evidence was deleted or pruned.
+- No dependency was added; no lint suppression or test weakening.
+- The bootstrap still needs a disposable-fixture profile → monitor lease → read-only scan → Fresh-only queue end-to-end test. It remains one-shot, does not execute fills, and does not prove continuous runtime, dashboard/API parity, restart/fault recovery, or the <100 ms commit target.
+
+### Next task
+
+Verify all configured Actions checks on the final PR #67 head. If green, add the local/mock-RPC end-to-end test for active profile/wallet association → shared SQLite stores → durable monitor lease → Fresh-only queue → bounded shutdown. Then add separately tested bounded execution of only newly queued order IDs with read-only market snapshots, stale/missing-price rejection, owner-loss handling and restart recovery.

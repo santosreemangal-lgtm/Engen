@@ -426,3 +426,11 @@ Reviewing the new CLI's blank-ledger seed path found a cross-process TOCTOU gap 
 ### Next task
 
 Verify all configured Actions checks on the final PR #67 head. If green, add the local/mock-RPC end-to-end test for active profile/wallet association → shared SQLite stores → durable monitor lease → Fresh-only queue → bounded shutdown. Then add separately tested bounded execution of only newly queued order IDs with read-only market snapshots, stale/missing-price rejection, owner-loss handling and restart recovery.
+
+
+### Formatting follow-up for the atomic-seeding change
+
+- Run #697 (`46350556420`) on head `74b630d0313359b317008462df7191e20e3de00c` failed at `cargo fmt --all -- --check` before tests started.
+- The log identified one rustfmt-only line-wrap in the in-memory branch of `set_initial_virtual_balance`; no compiler, test, or behavioral failure was observed because those steps were skipped.
+- Applied the exact formatting change in commit `e340b015018e1a3888a3e630e5a654b5a0f487ee`. No logic or assertions changed.
+- Exact-head CI after this formatting correction and the final progress update is required. The atomic-seeding tests remain NOT VERIFIED until that run passes.

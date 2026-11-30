@@ -1225,7 +1225,8 @@ impl PaperSimulator {
                 }
                 if self.balances.get(mint) != Some(&value) {
                     return Err(PaperSimulatorError::InvalidInput(
-                        "The stored starting balance does not match this asset balance.".to_string(),
+                        "The stored starting balance does not match this asset balance."
+                            .to_string(),
                     ));
                 }
                 return Ok(

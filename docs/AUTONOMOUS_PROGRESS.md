@@ -279,3 +279,168 @@ A current-head source review found that `PaperSimulator::initialize_and_load()` 
 ### Next task
 
 After this PR's CI passes, continue the explicit Rust paper-copy application bootstrap gap identified by Phase 1: inspect the current profile/settings schema and CLI lifecycle, then add an opt-in paper-only runtime entrypoint that requires an explicit database path and exact profile/wallet scope. Keep Fresh-only order eligibility and same-database lease/freshness fencing; History results must never create orders. Do not claim production runtime acceptance until restart/fault E2E and the remaining migration gates pass.
+
+
+## 2026-11-30 — Add opt-in Rust one-shot paper queue bootstrap
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Canonical migration review: PR #48 (open, Draft, unmerged).
+- Verified parent: PR #66 (open, Draft, unmerged; exact-head Actions Run #690 passed).
+- Base branch: `fix/preserve-terminal-paper-reservations-20261129`.
+- Base SHA: `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`.
+- Feature branch: `feat/rust-paper-queue-bootstrap-20261130`.
+- Code commits: `a4d050142e90a88cff756dc8e9c632495a343126` (bootstrap) and `054ee1cb1a6b9644bc07dc551898e92ee7700477` (callback capture/help correction).
+- Code head SHA before this progress-only commit: `054ee1cb1a6b9644bc07dc551898e92ee7700477`.
+- Status: IMPLEMENTED; feature-branch CI NOT YET RUN; local Cargo commands NOT TESTED.
+
+### Acceptance item
+
+The current Phase 1 audit and PR #66 progress record identify the missing production composition: the Rust CLI had only a one-shot read-only scan, while the lease-aware monitor and paper-copy queue existed as separate modules. Add a deliberately bounded one-wallet bootstrap that composes the existing pieces without claiming a continuous production runtime.
+
+### Change
+
+- Added `paper-queue-once` to the Rust CLI. It requires an explicit shared SQLite path, profile ID, and public source wallet; there is no implicit `data/` path.
+- The command defaults to the free public Solana mainnet RPC and rejects custom RPC endpoints, avoiding any paid RPC dependency.
+- The selected profile must be active and the wallet must already be associated with it.
+- Opens ProfileStore, SignatureStore, and PaperSimulator on the same explicit SQLite file so PaperSimulator can enforce the existing same-database commit lease.
+- Uses MonitorService's durable per-profile/wallet lease and waits for the scan to finish, then shuts the worker down with a bounded stop-and-wait.
+- Calls the existing transaction monitor and lease-aware paper queue entrypoint. The queue's existing eligibility checks permit only Fresh-lane signals; History results cannot create paper orders.
+- Seeds the virtual USD starting balance only when the paper ledger is blank. Existing balances, orders, fills, and reservation evidence are preserved; an existing ledger without a USD balance fails closed rather than being reset.
+- Reports that fill execution is `not_attempted`; this command queues paper orders only and does not claim to complete market-data fills or a continuous runtime.
+- Added CLI parsing tests and a disposable-SQLite active-profile/wallet-association test.
+
+### Files changed
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Add explicit `paper-queue-once` CLI parsing and one-shot application composition.
+  - Add profile activation/association guards and bounded MonitorService shutdown.
+  - Add tests for required explicit inputs, limit/deposit validation, and active profile/wallet scope.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record this bootstrap step, base/head, verification and remaining gaps.
+
+### Verification
+
+- PR #66 Run #690 (`46220477120`) completed SUCCESS on exact base head `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`: Rust formatting, Rust unit/integration tests, public read-only Solana RPC smoke, selected Python Phase 2 and Phase 8 references, dashboard/browser syntax, and Clippy passed.
+- New feature-branch Actions will be triggered by the Draft PR; results must be checked on its exact head before this change is VERIFIED.
+- The CLI now has a unit test that rejects a non-default/custom RPC endpoint.
+- Local Cargo formatting/tests/Clippy: NOT TESTED in this GitHub-only execution.
+
+### Safety and limitations
+
+- This automation changed repository source/docs only; it did not open or modify any user database.
+- New database coverage uses a disposable temporary SQLite file.
+- No dependencies were added.
+- The command is one-shot and queues Fresh-only paper orders; it does not execute fills, start a continuous service, implement the HTTP/API server, or prove restart/fault E2E.
+- No live trading, signing, key handling, broadcast, merge, deployment, or production cutover.
+
+### Next task
+
+Add bounded, lease-aware execution of only the newly queued order IDs using read-only market snapshots, with disposable-database tests for missing/stale price, owner loss and restart recovery. Then add an end-to-end local/mock-RPC test for the complete profile → monitor lease → Fresh-only queue → paper ledger path before wiring a continuous scheduler.
+
+
+
+## 2026-11-30 — Fix strict Clippy failure in one-shot paper queue CLI
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- PR: #67 (open, Draft, unmerged).
+- Base branch: `fix/preserve-terminal-paper-reservations-20261129`.
+- Base SHA: `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`.
+- Feature branch: `feat/rust-paper-queue-bootstrap-20261130`.
+- Prior code head: `49f2e5a0a5a5de33f63854cdc18875de3cbacaa7`.
+- Focused fix commit: `e982293295710c268dc7c8658b8cc4ba5fba11e8`.
+- Status: Clippy diagnostic corrected; final exact-head CI pending.
+
+### Evidence and correction
+
+- PR #67 Actions Run #691 (`46349175412`) completed with failure only in the final Clippy step. Rust formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2/8 reference tests, and dashboard/browser syntax all passed.
+- The exact diagnostic was `clippy::cloned_ref_to_slice_refs` at `src/main.rs:408`: `service.start(&[options.wallet.clone()])?`.
+- Replaced the temporary cloned one-element array with `service.start(std::slice::from_ref(&options.wallet))?`. This preserves the same borrowed slice semantics and removes the unnecessary clone; no lint was suppressed and no test was weakened.
+- No other code path or dependency changed in this focused fix.
+
+### Files changed in this follow-up
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Replace the cloned one-element wallet slice with `std::slice::from_ref`.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record the exact CI failure, diagnostic, fix commit, and pending rerun.
+
+### Verification
+
+- Prior Run #691 (`46349175412`) is NOT green: its Clippy step failed with the diagnostic above.
+- All earlier steps in that run passed: checkout/toolchain, formatting, Rust tests, public read-only RPC smoke, selected Python Phase 2/8 tests, and dashboard/browser syntax.
+- The correction is committed on the existing PR #67 feature branch. Exact-head CI after this fix is required before marking PR #67 verified.
+- Local Cargo commands remain NOT TESTED in this GitHub-only execution.
+
+### Next task
+
+- First verify all configured Actions checks on the final PR #67 head.
+- If green, add a disposable-fixture local/mock-RPC end-to-end test covering active profile and wallet association → durable monitor lease → read-only scan → Fresh-only paper order queue → bounded worker shutdown.
+- Then implement bounded, lease-aware execution only for newly queued order IDs using read-only market snapshots, with missing/stale price, owner-loss, and restart-recovery tests. Keep the command explicitly one-shot and do not claim continuous runtime, dashboard parity, or production acceptance.
+
+
+## 2026-11-30 — Serialize first-time persistent paper balance initialization
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- PR: #67 (open, Draft, unmerged).
+- Feature branch: `feat/rust-paper-queue-bootstrap-20261130`.
+- Previous code/document head: `7cbc13196db0a65c3ec4b94d68dea38cf793a5be`.
+- PaperSimulator fix commit: `681aa36d61e584c4b57a1fc5555bf02d94f57550`.
+- Status: IMPLEMENTED; exact-head CI for the new commit/document update pending.
+
+### Finding
+
+Reviewing the new CLI's blank-ledger seed path found a cross-process TOCTOU gap in `PaperSimulator::set_initial_virtual_balance`: two simulator instances could both observe a blank in-memory snapshot, then the later writer's UPSERT could replace the first process's initial USD balance. The new CLI is opt-in and uses an explicit database path, but its initialization must still preserve a concurrently created balance.
+
+### Change
+
+- Move the persistent initialization decision inside a SQLite `IMMEDIATE` transaction.
+- Re-read `simulator_meta.initial_balance` and the requested persisted balance after obtaining the write transaction.
+- Treat an already-set matching USD balance as idempotent success and refresh the stale instance's in-memory balance.
+- Reject a different requested amount, a missing matching balance for existing metadata, or an existing balance without initial-balance metadata.
+- Check persisted filled orders and active reservations before first-time initialization.
+- Use plain `INSERT` for the balance and initial-balance metadata; do not use an UPSERT that can overwrite a concurrent or pre-existing row.
+- In-memory simulator behavior remains unchanged.
+
+### Regression tests
+
+- `stale_simulator_cannot_overwrite_initial_balance_seeded_by_another_instance`: two simulator instances open the same disposable SQLite file while blank; the first seeds 100 USD, the stale second cannot replace it with 200, and the same 100 value is accepted idempotently.
+- `initial_balance_seed_refuses_to_overwrite_an_existing_uninitialized_balance`: an existing USD balance without initial-balance metadata is retained and cannot be overwritten by initialization.
+- Both tests use disposable temporary SQLite files only.
+
+### Verification
+
+- Initial PR #67 Run #691 (`46349175412`) passed formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2/8 references, and dashboard/browser syntax; Clippy failed on one unnecessary clone.
+- The Clippy correction was committed as `e982293295710c268dc7c8658b8cc4ba5fba11e8`.
+- Exact-head Run #695 (`46349872375`) was launched for head `7cbc13196db0a65c3ec4b94d68dea38cf793a5be`; at the time of this follow-up, formatting, Rust tests, and read-only RPC smoke had passed, with Python reference checks still running. This run does not include the balance-initialization change below.
+- The balance initialization fix is committed on PR #67. A new exact-head Actions run after the final progress-document commit is required.
+- Local Cargo formatting/tests/Clippy: NOT TESTED in this GitHub-only execution.
+
+### Safety and remaining gaps
+
+- The change prevents a stale process-local snapshot from overwriting a newly persisted starting balance.
+- No real user database was opened or modified by this automation.
+- No reservation, order, fill, source-trade, stale, pending/review or audit evidence was deleted or pruned.
+- No dependency was added; no lint suppression or test weakening.
+- The bootstrap still needs a disposable-fixture profile → monitor lease → read-only scan → Fresh-only queue end-to-end test. It remains one-shot, does not execute fills, and does not prove continuous runtime, dashboard/API parity, restart/fault recovery, or the <100 ms commit target.
+
+### Next task
+
+Verify all configured Actions checks on the final PR #67 head. If green, add the local/mock-RPC end-to-end test for active profile/wallet association → shared SQLite stores → durable monitor lease → Fresh-only queue → bounded shutdown. Then add separately tested bounded execution of only newly queued order IDs with read-only market snapshots, stale/missing-price rejection, owner-loss handling and restart recovery.
+
+
+### Formatting follow-up for the atomic-seeding change
+
+- Run #697 (`46350556420`) on head `74b630d0313359b317008462df7191e20e3de00c` failed at `cargo fmt --all -- --check` before tests started.
+- The log identified one rustfmt-only line-wrap in the in-memory branch of `set_initial_virtual_balance`; no compiler, test, or behavioral failure was observed because those steps were skipped.
+- Applied the exact formatting change in commit `e340b015018e1a3888a3e630e5a654b5a0f487ee`. No logic or assertions changed.
+- Exact-head CI after this formatting correction and the final progress update is required. The atomic-seeding tests remain NOT VERIFIED until that run passes.
+
+
+### Final code-head verification — PR #67
+
+- Verified code head: `8364419161329d54eb7307663826275b7874b334`.
+- GitHub Actions Run #699: `46350677281` — **SUCCESS** on that exact head.
+- Passed steps: Rust formatting, Rust unit/integration tests (including the two atomic initial-balance regression tests), public read-only Solana mainnet RPC smoke, selected Python Phase 2 reference tests, Python Phase 8 P&L/ROI reference tests, dashboard/browser syntax, and Clippy.
+- Run #697 (`46350556420`) was a formatting-only failure on the immediately preceding code head; the single rustfmt line-wrap was corrected in `e340b015018e1a3888a3e630e5a654b5a0f487ee`.
+- Run #699 is the verification evidence for the code changes in PR #67. A subsequent documentation-only commit may trigger another CI run; do not reinterpret the passing code-head run as production/runtime acceptance.
+- PR #67 remains Draft and unmerged. The command is still one-shot, queues orders only, and does not execute fills or provide a continuous runtime.

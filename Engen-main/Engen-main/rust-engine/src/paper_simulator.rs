@@ -1123,41 +1123,80 @@ impl PaperSimulator {
             ));
         }
         let value = decimal_value(amount, "Initial virtual balance", true)?;
-        let stored = match self.read_meta("initial_balance")? {
-            Some(value) => Some(value),
-            None => self.initial_balance.clone(),
-        };
-
-        if let Some(existing) = stored {
-            let old = decimal_value(&existing, "Stored initial balance", true)?;
-            if old != value || self.initial_balance_mint.as_deref().unwrap_or("USD") != mint {
-                return Err(PaperSimulatorError::InvalidInput(
-                    "Starting balance has already been set and cannot be changed.".to_string(),
-                ));
-            }
-            if self.balances.get(mint) != Some(&value) {
-                return Err(PaperSimulatorError::InvalidInput(
-                    "The stored starting balance does not match this asset balance.".to_string(),
-                ));
-            }
-            return Ok(
-                json!({"mint":mint,"initial_balance":value.to_string(),"balance":value.to_string(),"simulated":true,"real_trading":false,"transaction_broadcast":false}),
-            );
-        }
-
-        if self.orders.values().any(|order| order.status == "FILLED")
-            || !self.reservations.is_empty()
-        {
-            return Err(PaperSimulatorError::InvalidInput(
-                "Starting balance cannot be changed after a paper order has filled or reserved funds."
-                    .to_string(),
-            ));
-        }
 
         if self.db_path.is_some() {
+            // Re-check the persisted state only after acquiring the IMMEDIATE write
+            // transaction. A second process may have opened this database while blank.
             let mut connection = self.connect()?;
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let stored: Option<String> = transaction
+                .query_row(
+                    "SELECT value FROM simulator_meta WHERE key='initial_balance'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let persisted_balance: Option<String> = transaction
+                .query_row(
+                    "SELECT amount FROM simulator_balances WHERE mint=?1",
+                    [mint],
+                    |row| row.get(0),
+                )
+                .optional()?;
+
+            if let Some(existing) = stored {
+                let old = decimal_value(&existing, "Stored initial balance", true)?;
+                let balance = persisted_balance.ok_or_else(|| {
+                    PaperSimulatorError::InvalidInput(
+                        "Stored starting balance metadata has no matching asset balance."
+                            .to_string(),
+                    )
+                })?;
+                let current = decimal_value(&balance, "Stored asset balance", true)?;
+                if old != value || current != value || mint != "USD" {
+                    return Err(PaperSimulatorError::InvalidInput(
+                        "Starting balance has already been set and cannot be changed.".to_string(),
+                    ));
+                }
+                transaction.commit()?;
+                self.balances.insert(mint.to_string(), current);
+                self.initial_balance = Some(existing);
+                self.initial_balance_mint = Some(mint.to_string());
+                return Ok(
+                    json!({"mint":mint,"initial_balance":value.to_string(),"balance":value.to_string(),"simulated":true,"real_trading":false,"transaction_broadcast":false}),
+                );
+            }
+
+            if persisted_balance.is_some() {
+                return Err(PaperSimulatorError::InvalidInput(
+                    "An existing paper balance has no initial-balance record; refusing to overwrite it."
+                        .to_string(),
+                ));
+            }
+
+            let has_filled_order: bool = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM simulated_orders WHERE status='FILLED')",
+                [],
+                |row| row.get(0),
+            )?;
+            let has_active_reservation: bool = transaction.query_row(
+                "SELECT EXISTS(
+                    SELECT 1
+                    FROM simulator_reservations r
+                    JOIN simulated_orders o ON o.order_id=r.order_id
+                    WHERE o.status='CREATED'
+                )",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_filled_order || has_active_reservation {
+                return Err(PaperSimulatorError::InvalidInput(
+                    "Starting balance cannot be changed after a paper order has filled or reserved funds."
+                        .to_string(),
+                ));
+            }
+
             let persisted_reserved = Self::persisted_reserved_balance(&transaction, mint, None)?;
             if value < persisted_reserved {
                 return Err(PaperSimulatorError::InvalidInput(
@@ -1165,18 +1204,45 @@ impl PaperSimulator {
                         .to_string(),
                 ));
             }
+            // Plain INSERTs intentionally fail on a concurrent or pre-existing row;
+            // the transaction above has already serialized the blank-ledger check.
             transaction.execute(
-                "INSERT INTO simulator_balances(mint,amount) VALUES(?1,?2)
-                 ON CONFLICT(mint) DO UPDATE SET amount=excluded.amount",
+                "INSERT INTO simulator_balances(mint,amount) VALUES(?1,?2)",
                 params![mint, value.to_string()],
             )?;
             transaction.execute(
-                "INSERT INTO simulator_meta(key,value) VALUES('initial_balance',?1)
-                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                "INSERT INTO simulator_meta(key,value) VALUES('initial_balance',?1)",
                 [value.to_string()],
             )?;
             transaction.commit()?;
+        } else {
+            if let Some(existing) = self.initial_balance.as_deref() {
+                let old = decimal_value(existing, "Stored initial balance", true)?;
+                if old != value || self.initial_balance_mint.as_deref().unwrap_or("USD") != mint {
+                    return Err(PaperSimulatorError::InvalidInput(
+                        "Starting balance has already been set and cannot be changed.".to_string(),
+                    ));
+                }
+                if self.balances.get(mint) != Some(&value) {
+                    return Err(PaperSimulatorError::InvalidInput(
+                        "The stored starting balance does not match this asset balance."
+                            .to_string(),
+                    ));
+                }
+                return Ok(
+                    json!({"mint":mint,"initial_balance":value.to_string(),"balance":value.to_string(),"simulated":true,"real_trading":false,"transaction_broadcast":false}),
+                );
+            }
+            if self.orders.values().any(|order| order.status == "FILLED")
+                || !self.reservations.is_empty()
+            {
+                return Err(PaperSimulatorError::InvalidInput(
+                    "Starting balance cannot be changed after a paper order has filled or reserved funds."
+                        .to_string(),
+                ));
+            }
         }
+
         self.balances.insert(mint.to_string(), value.clone());
         self.initial_balance = Some(value.to_string());
         self.initial_balance_mint = Some(mint.to_string());
@@ -3284,6 +3350,42 @@ mod tests {
         assert_eq!(second.reserved_balance("USD"), BigDecimal::from(70));
         assert_eq!(second.available_balance("USD"), BigDecimal::from(30));
         assert_eq!(first.balances()["USD"], BigDecimal::from(100));
+    }
+
+    #[test]
+    fn stale_simulator_cannot_overwrite_initial_balance_seeded_by_another_instance() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("concurrent-initial-balance.db");
+        let mut first = PaperSimulator::open(&path, &BTreeMap::new()).unwrap();
+        let mut stale = PaperSimulator::open(&path, &BTreeMap::new()).unwrap();
+
+        first.set_initial_virtual_balance("100", "USD").unwrap();
+        assert!(stale.set_initial_virtual_balance("200", "USD").is_err());
+        stale.set_initial_virtual_balance("100", "USD").unwrap();
+        assert_eq!(stale.balances["USD"], BigDecimal::from(100));
+
+        let reopened = PaperSimulator::open(&path, &BTreeMap::new()).unwrap();
+        assert_eq!(reopened.balances["USD"], BigDecimal::from(100));
+    }
+
+    #[test]
+    fn initial_balance_seed_refuses_to_overwrite_an_existing_uninitialized_balance() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("existing-balance-without-meta.db");
+        let mut simulator = PaperSimulator::open(&path, &BTreeMap::new()).unwrap();
+        {
+            let connection = Connection::open(&path).unwrap();
+            connection
+                .execute(
+                    "INSERT INTO simulator_balances(mint,amount) VALUES('USD','50')",
+                    [],
+                )
+                .unwrap();
+        }
+
+        assert!(simulator.set_initial_virtual_balance("100", "USD").is_err());
+        let reopened = PaperSimulator::open(&path, &BTreeMap::new()).unwrap();
+        assert_eq!(reopened.balances["USD"], BigDecimal::from(50));
     }
 
     #[test]

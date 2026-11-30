@@ -279,3 +279,57 @@ A current-head source review found that `PaperSimulator::initialize_and_load()` 
 ### Next task
 
 After this PR's CI passes, continue the explicit Rust paper-copy application bootstrap gap identified by Phase 1: inspect the current profile/settings schema and CLI lifecycle, then add an opt-in paper-only runtime entrypoint that requires an explicit database path and exact profile/wallet scope. Keep Fresh-only order eligibility and same-database lease/freshness fencing; History results must never create orders. Do not claim production runtime acceptance until restart/fault E2E and the remaining migration gates pass.
+
+
+## 2026-11-30 — Add opt-in Rust one-shot paper queue bootstrap
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Canonical migration review: PR #48 (open, Draft, unmerged).
+- Verified parent: PR #66 (open, Draft, unmerged; exact-head Actions Run #690 passed).
+- Base branch: `fix/preserve-terminal-paper-reservations-20261129`.
+- Base SHA: `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`.
+- Feature branch: `feat/rust-paper-queue-bootstrap-20261130`.
+- Implementation commit: pending at progress-document authoring time.
+- Status: IMPLEMENTED; feature-branch CI NOT YET RUN; local Cargo commands NOT TESTED.
+
+### Acceptance item
+
+The current Phase 1 audit and PR #66 progress record identify the missing production composition: the Rust CLI had only a one-shot read-only scan, while the lease-aware monitor and paper-copy queue existed as separate modules. Add a deliberately bounded one-wallet bootstrap that composes the existing pieces without claiming a continuous production runtime.
+
+### Change
+
+- Added `paper-queue-once` to the Rust CLI. It requires an explicit shared SQLite path, profile ID, and public source wallet; there is no implicit `data/` path.
+- The selected profile must be active and the wallet must already be associated with it.
+- Opens ProfileStore, SignatureStore, and PaperSimulator on the same explicit SQLite file so PaperSimulator can enforce the existing same-database commit lease.
+- Uses MonitorService's durable per-profile/wallet lease and waits for the scan to finish, then shuts the worker down with a bounded stop-and-wait.
+- Calls the existing transaction monitor and lease-aware paper queue entrypoint. The queue's existing eligibility checks permit only Fresh-lane signals; History results cannot create paper orders.
+- Seeds the virtual USD starting balance only when the paper ledger is blank. Existing balances, orders, fills, and reservation evidence are preserved; an existing ledger without a USD balance fails closed rather than being reset.
+- Reports that fill execution is `not_attempted`; this command queues paper orders only and does not claim to complete market-data fills or a continuous runtime.
+- Added CLI parsing tests and a disposable-SQLite active-profile/wallet-association test.
+
+### Files changed
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Add explicit `paper-queue-once` CLI parsing and one-shot application composition.
+  - Add profile activation/association guards and bounded MonitorService shutdown.
+  - Add tests for required explicit inputs, limit/deposit validation, and active profile/wallet scope.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record this bootstrap step, base/head, verification and remaining gaps.
+
+### Verification
+
+- PR #66 Run #690 (`46220477120`) completed SUCCESS on exact base head `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`: Rust formatting, Rust unit/integration tests, public read-only Solana RPC smoke, selected Python Phase 2 and Phase 8 references, dashboard/browser syntax, and Clippy passed.
+- New feature-branch Actions will be triggered by the Draft PR; results must be checked on its exact head before this change is VERIFIED.
+- Local Cargo formatting/tests/Clippy: NOT TESTED in this GitHub-only execution.
+
+### Safety and limitations
+
+- This automation changed repository source/docs only; it did not open or modify any user database.
+- New database coverage uses a disposable temporary SQLite file.
+- No dependencies were added.
+- The command is one-shot and queues Fresh-only paper orders; it does not execute fills, start a continuous service, implement the HTTP/API server, or prove restart/fault E2E.
+- No live trading, signing, key handling, broadcast, merge, deployment, or production cutover.
+
+### Next task
+
+Add bounded, lease-aware execution of only the newly queued order IDs using read-only market snapshots, with disposable-database tests for missing/stale price, owner loss and restart recovery. Then add an end-to-end local/mock-RPC test for the complete profile → monitor lease → Fresh-only queue → paper ledger path before wiring a continuous scheduler.

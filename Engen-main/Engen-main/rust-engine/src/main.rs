@@ -405,7 +405,7 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
         },
     )?;
 
-    service.start(&[options.wallet.clone()])?;
+    service.start(std::slice::from_ref(&options.wallet))?;
     let deadline = Instant::now() + Duration::from_secs(PAPER_QUEUE_WAIT_TIMEOUT_SECONDS);
     let final_state = loop {
         let status = service.status()?;

@@ -86,7 +86,7 @@ SAFETY:\n\
   paper-queue-once requires one explicit shared SQLite path, an active profile, and an associated public source wallet.\n\
   paper-queue-once uses only the free public Solana RPC endpoint; custom endpoints are rejected.\n\
   paper-queue-once queues only eligible Fresh-lane signals; History never creates paper orders, and fills are not attempted by this command.\n\
-  A blank paper ledger may receive the requested virtual USD starting balance; existing balances and order/fill evidence are preserved.\\n\\
+  A blank paper ledger may receive the requested virtual USD starting balance; existing balances and order/fill evidence are preserved.\n\
   The first scan initializes a public-wallet baseline and normally returns no transactions.\n\
 "
 }
@@ -162,7 +162,9 @@ fn parse_paper_queue_options(args: &[String]) -> Result<PaperQueueOptions, Box<d
             "--database" => {
                 let path = PathBuf::from(value);
                 if value.trim().is_empty() || path.as_os_str().is_empty() {
-                    return Err(invalid_input("An explicit shared SQLite database path is required."));
+                    return Err(invalid_input(
+                        "An explicit shared SQLite database path is required.",
+                    ));
                 }
                 database = Some(path);
             }
@@ -177,14 +179,19 @@ fn parse_paper_queue_options(args: &[String]) -> Result<PaperQueueOptions, Box<d
                 }
             }
             "--initial-usd" => {
-                let parsed = BigDecimal::from_str(value.trim())
-                    .map_err(|_| invalid_input("--initial-usd must be a positive decimal amount."))?;
+                let parsed = BigDecimal::from_str(value.trim()).map_err(|_| {
+                    invalid_input("--initial-usd must be a positive decimal amount.")
+                })?;
                 if parsed <= BigDecimal::from(0) {
                     return Err(invalid_input("--initial-usd must be greater than zero."));
                 }
                 initial_usd = parsed.normalized().to_plain_string();
             }
-            _ => return Err(invalid_input(format!("Unknown paper-queue option: {flag}."))),
+            _ => {
+                return Err(invalid_input(format!(
+                    "Unknown paper-queue option: {flag}."
+                )))
+            }
         }
         index += 2;
     }
@@ -294,11 +301,8 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
     // All three stores deliberately share the one explicit SQLite path so the
     // paper simulator can fence order commits with the monitor lease atomically.
     let profile_store = ProfileStore::open(&options.database)?;
-    let profile = load_active_profile_for_wallet(
-        &profile_store,
-        &options.profile_id,
-        &options.wallet,
-    )?;
+    let profile =
+        load_active_profile_for_wallet(&profile_store, &options.profile_id, &options.wallet)?;
     let signature_store = Arc::new(SignatureStore::open(&options.database)?);
 
     let mut simulator = PaperSimulator::open(&options.database, &BTreeMap::new())?;
@@ -349,15 +353,12 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
         format!("profile:{}", profile.profile_id),
         Arc::clone(&signature_store),
         move |wallet, lease| {
-            let results = monitor_wallet(
-                &scan_client,
-                &scan_store,
-                wallet,
-                scan_limit,
-                false,
-                None,
-            )
-            .map_err(|_| "Read-only wallet scan failed; paper queue was not reported as successful.".to_string())?;
+            let results =
+                monitor_wallet(&scan_client, &scan_store, wallet, scan_limit, false, None)
+                    .map_err(|_| {
+                        "Read-only wallet scan failed; paper queue was not reported as successful."
+                            .to_string()
+                    })?;
 
             let queued = {
                 let mut simulator = scan_simulator
@@ -374,7 +375,9 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
                     Utc::now().timestamp(),
                     lease,
                 )
-                .map_err(|_| "Paper order queue failed closed; no live transaction was sent.".to_string())?
+                .map_err(|_| {
+                    "Paper order queue failed closed; no live transaction was sent.".to_string()
+                })?
             };
 
             let report = json!({
@@ -411,8 +414,7 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
             .and_then(Value::as_array)
             .and_then(|wallets| {
                 wallets.iter().find(|entry| {
-                    entry.get("address").and_then(Value::as_str)
-                        == Some(options.wallet.as_str())
+                    entry.get("address").and_then(Value::as_str) == Some(options.wallet.as_str())
                 })
             })
             .and_then(|entry| entry.get("state"))
@@ -652,7 +654,11 @@ mod tests {
         let database = directory.path().join("profile-paper-queue.db");
         let store = ProfileStore::open(&database).unwrap();
         let profile_id = store
-            .create_profile("Paper queue test", None, Some(json!({"allowed_sides":"BUY"})))
+            .create_profile(
+                "Paper queue test",
+                None,
+                Some(json!({"allowed_sides":"BUY"})),
+            )
             .unwrap();
         let wallet = "11111111111111111111111111111111";
 

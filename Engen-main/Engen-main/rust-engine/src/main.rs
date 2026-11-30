@@ -23,7 +23,7 @@ use engen_engine::paper_copy_runner::{
 use engen_engine::paper_simulator::PaperSimulator;
 use engen_engine::profile_store::{Profile, ProfileStore};
 use engen_engine::signature_store::SignatureStore;
-use engen_engine::solana_public::{RpcConfig, SolanaRpcClient};
+use engen_engine::solana_public::{RpcConfig, SolanaRpcClient, DEFAULT_RPC_URL};
 use engen_engine::solana_validation::{is_valid_solana_address, is_valid_transaction_signature};
 use engen_engine::transaction_analysis::classify_transaction;
 use engen_engine::transaction_monitor::monitor_wallet;
@@ -84,6 +84,7 @@ SAFETY:\n\
   No transaction signing, private-key/seed handling, or transaction broadcasting exists.\n\
   scan-wallet-once requires an explicit SQLite path; it never guesses or opens data/ databases.\n\
   paper-queue-once requires one explicit shared SQLite path, an active profile, and an associated public source wallet.\n\
+  paper-queue-once uses only the free public Solana RPC endpoint; custom endpoints are rejected.\n\
   paper-queue-once queues only eligible Fresh-lane signals; History never creates paper orders, and fills are not attempted by this command.\n\
   A blank paper ledger may receive the requested virtual USD starting balance; existing balances and order/fill evidence are preserved.\\n\\
   The first scan initializes a public-wallet baseline and normally returns no transactions.\n\
@@ -212,6 +213,16 @@ fn parse_paper_queue_options(args: &[String]) -> Result<PaperQueueOptions, Box<d
     })
 }
 
+fn paper_queue_rpc_endpoint(configured: Option<&str>) -> Result<String, Box<dyn Error>> {
+    match configured {
+        None => Ok(DEFAULT_RPC_URL.to_string()),
+        Some(endpoint) if endpoint == DEFAULT_RPC_URL => Ok(endpoint.to_string()),
+        Some(_) => Err(invalid_input(
+            "paper-queue-once permits only the free public Solana RPC endpoint; custom RPC endpoints are disabled in the zero-cost runtime.",
+        )),
+    }
+}
+
 fn load_active_profile_for_wallet(
     store: &ProfileStore,
     profile_id: &str,
@@ -271,10 +282,7 @@ fn run_scan(options: ScanOptions) -> Result<(), Box<dyn Error>> {
 
 fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>> {
     let config = Config::from_process_env()?;
-    let endpoint = config
-        .rpc_url
-        .clone()
-        .ok_or_else(|| invalid_input("ENGEN_RPC_URL is required for paper-queue-once."))?;
+    let endpoint = paper_queue_rpc_endpoint(config.rpc_url.as_deref())?;
     let client = Arc::new(SolanaRpcClient::new(RpcConfig {
         endpoint,
         timeout: Duration::from_secs_f64(config.rpc_timeout_seconds),
@@ -623,6 +631,19 @@ mod tests {
         let mut zero_deposit = base;
         zero_deposit.extend(["--initial-usd".to_string(), "0".to_string()]);
         assert!(parse_paper_queue_options(&zero_deposit).is_err());
+    }
+
+    #[test]
+    fn paper_queue_uses_only_the_free_public_rpc_endpoint() {
+        assert_eq!(
+            paper_queue_rpc_endpoint(None).unwrap(),
+            DEFAULT_RPC_URL.to_string()
+        );
+        assert_eq!(
+            paper_queue_rpc_endpoint(Some(DEFAULT_RPC_URL)).unwrap(),
+            DEFAULT_RPC_URL.to_string()
+        );
+        assert!(paper_queue_rpc_endpoint(Some("https://paid-provider.example/rpc")).is_err());
     }
 
     #[test]

@@ -289,7 +289,8 @@ After this PR's CI passes, continue the explicit Rust paper-copy application boo
 - Base branch: `fix/preserve-terminal-paper-reservations-20261129`.
 - Base SHA: `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`.
 - Feature branch: `feat/rust-paper-queue-bootstrap-20261130`.
-- Implementation commit: pending at progress-document authoring time.
+- Code commits: `a4d050142e90a88cff756dc8e9c632495a343126` (bootstrap) and `054ee1cb1a6b9644bc07dc551898e92ee7700477` (callback capture/help correction).
+- Code head SHA before this progress-only commit: `054ee1cb1a6b9644bc07dc551898e92ee7700477`.
 - Status: IMPLEMENTED; feature-branch CI NOT YET RUN; local Cargo commands NOT TESTED.
 
 ### Acceptance item
@@ -299,6 +300,7 @@ The current Phase 1 audit and PR #66 progress record identify the missing produc
 ### Change
 
 - Added `paper-queue-once` to the Rust CLI. It requires an explicit shared SQLite path, profile ID, and public source wallet; there is no implicit `data/` path.
+- The command defaults to the free public Solana mainnet RPC and rejects custom RPC endpoints, avoiding any paid RPC dependency.
 - The selected profile must be active and the wallet must already be associated with it.
 - Opens ProfileStore, SignatureStore, and PaperSimulator on the same explicit SQLite file so PaperSimulator can enforce the existing same-database commit lease.
 - Uses MonitorService's durable per-profile/wallet lease and waits for the scan to finish, then shuts the worker down with a bounded stop-and-wait.
@@ -320,6 +322,7 @@ The current Phase 1 audit and PR #66 progress record identify the missing produc
 
 - PR #66 Run #690 (`46220477120`) completed SUCCESS on exact base head `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`: Rust formatting, Rust unit/integration tests, public read-only Solana RPC smoke, selected Python Phase 2 and Phase 8 references, dashboard/browser syntax, and Clippy passed.
 - New feature-branch Actions will be triggered by the Draft PR; results must be checked on its exact head before this change is VERIFIED.
+- The CLI now has a unit test that rejects a non-default/custom RPC endpoint.
 - Local Cargo formatting/tests/Clippy: NOT TESTED in this GitHub-only execution.
 
 ### Safety and limitations

@@ -434,3 +434,13 @@ Verify all configured Actions checks on the final PR #67 head. If green, add the
 - The log identified one rustfmt-only line-wrap in the in-memory branch of `set_initial_virtual_balance`; no compiler, test, or behavioral failure was observed because those steps were skipped.
 - Applied the exact formatting change in commit `e340b015018e1a3888a3e630e5a654b5a0f487ee`. No logic or assertions changed.
 - Exact-head CI after this formatting correction and the final progress update is required. The atomic-seeding tests remain NOT VERIFIED until that run passes.
+
+
+### Final code-head verification — PR #67
+
+- Verified code head: `8364419161329d54eb7307663826275b7874b334`.
+- GitHub Actions Run #699: `46350677281` — **SUCCESS** on that exact head.
+- Passed steps: Rust formatting, Rust unit/integration tests (including the two atomic initial-balance regression tests), public read-only Solana mainnet RPC smoke, selected Python Phase 2 reference tests, Python Phase 8 P&L/ROI reference tests, dashboard/browser syntax, and Clippy.
+- Run #697 (`46350556420`) was a formatting-only failure on the immediately preceding code head; the single rustfmt line-wrap was corrected in `e340b015018e1a3888a3e630e5a654b5a0f487ee`.
+- Run #699 is the verification evidence for the code changes in PR #67. A subsequent documentation-only commit may trigger another CI run; do not reinterpret the passing code-head run as production/runtime acceptance.
+- PR #67 remains Draft and unmerged. The command is still one-shot, queues orders only, and does not execute fills or provide a continuous runtime.

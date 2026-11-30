@@ -336,3 +336,43 @@ The current Phase 1 audit and PR #66 progress record identify the missing produc
 ### Next task
 
 Add bounded, lease-aware execution of only the newly queued order IDs using read-only market snapshots, with disposable-database tests for missing/stale price, owner loss and restart recovery. Then add an end-to-end local/mock-RPC test for the complete profile → monitor lease → Fresh-only queue → paper ledger path before wiring a continuous scheduler.
+
+
+
+## 2026-11-30 — Fix strict Clippy failure in one-shot paper queue CLI
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- PR: #67 (open, Draft, unmerged).
+- Base branch: `fix/preserve-terminal-paper-reservations-20261129`.
+- Base SHA: `98c0eadc4ef6a495dbc0a58243deae32e7e02f94`.
+- Feature branch: `feat/rust-paper-queue-bootstrap-20261130`.
+- Prior code head: `49f2e5a0a5a5de33f63854cdc18875de3cbacaa7`.
+- Focused fix commit: `e982293295710c268dc7c8658b8cc4ba5fba11e8`.
+- Status: Clippy diagnostic corrected; final exact-head CI pending.
+
+### Evidence and correction
+
+- PR #67 Actions Run #691 (`46349175412`) completed with failure only in the final Clippy step. Rust formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2/8 reference tests, and dashboard/browser syntax all passed.
+- The exact diagnostic was `clippy::cloned_ref_to_slice_refs` at `src/main.rs:408`: `service.start(&[options.wallet.clone()])?`.
+- Replaced the temporary cloned one-element array with `service.start(std::slice::from_ref(&options.wallet))?`. This preserves the same borrowed slice semantics and removes the unnecessary clone; no lint was suppressed and no test was weakened.
+- No other code path or dependency changed in this focused fix.
+
+### Files changed in this follow-up
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Replace the cloned one-element wallet slice with `std::slice::from_ref`.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record the exact CI failure, diagnostic, fix commit, and pending rerun.
+
+### Verification
+
+- Prior Run #691 (`46349175412`) is NOT green: its Clippy step failed with the diagnostic above.
+- All earlier steps in that run passed: checkout/toolchain, formatting, Rust tests, public read-only RPC smoke, selected Python Phase 2/8 tests, and dashboard/browser syntax.
+- The correction is committed on the existing PR #67 feature branch. Exact-head CI after this fix is required before marking PR #67 verified.
+- Local Cargo commands remain NOT TESTED in this GitHub-only execution.
+
+### Next task
+
+- First verify all configured Actions checks on the final PR #67 head.
+- If green, add a disposable-fixture local/mock-RPC end-to-end test covering active profile and wallet association → durable monitor lease → read-only scan → Fresh-only paper order queue → bounded worker shutdown.
+- Then implement bounded, lease-aware execution only for newly queued order IDs using read-only market snapshots, with missing/stale price, owner-loss, and restart-recovery tests. Keep the command explicitly one-shot and do not claim continuous runtime, dashboard parity, or production acceptance.

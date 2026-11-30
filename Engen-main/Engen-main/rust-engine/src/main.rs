@@ -182,7 +182,7 @@ fn parse_paper_queue_options(args: &[String]) -> Result<PaperQueueOptions, Box<d
                 let parsed = BigDecimal::from_str(value.trim()).map_err(|_| {
                     invalid_input("--initial-usd must be a positive decimal amount.")
                 })?;
-                if parsed <= BigDecimal::from(0) {
+                if parsed <= 0 {
                     return Err(invalid_input("--initial-usd must be greater than zero."));
                 }
                 initial_usd = parsed.normalized().to_plain_string();

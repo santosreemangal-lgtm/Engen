@@ -526,3 +526,18 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - Fix commit: `d26ebb970feccc5264fe1946103aab9b5ab7a6bb`.
 - Run #704 (`46570459950`) on the immediately preceding test-wait-only head was cancelled when the fix was pushed; it is not a test result.
 - New exact-head CI is pending. The E2E remains NOT VERIFIED until the corrected final head passes the full workflow.
+
+
+### Final exact-code-head verification — PR #68
+
+- Verified code/document head: `84e0b2b5bd9f1f1594fb56457184dd14fa238a6f`.
+- GitHub Actions Run #707 (`46570581441`) completed **SUCCESS** on that exact SHA.
+- `cargo fmt --all -- --check`: PASS.
+- Rust unit/integration targets: PASS. The library target reported 188 passed; the binary target reported 8 passed, including `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_end`; all remaining integration test targets also passed.
+- Public Solana mainnet read-only RPC smoke: PASS.
+- Python Phase 2 behavioral-reference tests: PASS.
+- Python Phase 8 P&L/ROI behavioral-reference tests: PASS.
+- Dashboard backend/browser syntax: PASS.
+- `cargo clippy --all-targets -- -D warnings`: PASS.
+- Local Cargo commands: NOT TESTED; verification was performed by GitHub Actions only.
+- PR #68 remains Draft and unmerged. This verifies the bounded one-shot Fresh BUY queue path only; it does not establish continuous-runtime, fill-execution, restart/fault, dashboard/API, differential-parity or latency acceptance.

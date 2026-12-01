@@ -20,7 +20,7 @@ use engen_engine::monitor_service::MonitorService;
 use engen_engine::paper_copy_runner::{
     queue_paper_orders_at_with_policy_and_commit_lease, AllowedSides, CopySettings,
 };
-use engen_engine::paper_simulator::PaperSimulator;
+use engen_engine::paper_simulator::{ExecutionPolicy, PaperSimulator};
 use engen_engine::profile_store::{Profile, ProfileStore};
 use engen_engine::signature_store::SignatureStore;
 use engen_engine::solana_public::{RpcConfig, SolanaRpcClient, DEFAULT_RPC_URL};
@@ -298,6 +298,19 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
         min_interval: Duration::from_secs_f64(config.rpc_min_interval_seconds),
     })?);
 
+    let report =
+        run_paper_queue_once_with_client(options, client, config.paper_execution_policy())?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    Ok(())
+}
+
+/// Injectable runtime boundary used by the CLI and the loopback-only E2E test.
+/// Production still selects its endpoint through the zero-cost allowlist above.
+fn run_paper_queue_once_with_client(
+    options: PaperQueueOptions,
+    client: Arc<SolanaRpcClient>,
+    execution_policy: ExecutionPolicy,
+) -> Result<Value, Box<dyn Error>> {
     // All three stores deliberately share the one explicit SQLite path so the
     // paper simulator can fence order commits with the monitor lease atomically.
     let profile_store = ProfileStore::open(&options.database)?;
@@ -337,7 +350,6 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
             .unwrap_or("BOTH"),
     )
     .map_err(|_| invalid_input("Profile allowed_sides setting is invalid."))?;
-    let execution_policy = config.paper_execution_policy();
     let simulator = Arc::new(Mutex::new(simulator));
 
     let (report_tx, report_rx) = mpsc::channel::<Value>();
@@ -445,11 +457,12 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
         return Err(invalid_input(message));
     }
 
-    let report = report_rx
+    let mut report = report_rx
         .recv_timeout(Duration::from_secs(1))
         .map_err(|_| invalid_input("The completed paper queue report is unavailable."))?;
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(())
+    report["monitor_worker_stopped"] = Value::Bool(true);
+    report["monitor_shutdown_timeout_seconds"] = json!(15);
+    Ok(report)
 }
 
 fn run_classification(args: &[String]) -> Result<(), Box<dyn Error>> {
@@ -672,6 +685,250 @@ mod tests {
         let profile = load_active_profile_for_wallet(&store, &profile_id, wallet).unwrap();
         assert_eq!(profile.profile_id, profile_id);
         assert_eq!(profile.source_wallets, vec![wallet.to_string()]);
+    }
+
+    fn spawn_mock_rpc(responses: Vec<Value>) -> (String, thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback RPC fixture");
+        listener
+            .set_nonblocking(true)
+            .expect("make mock accept bounded");
+        let address = listener.local_addr().expect("read loopback address");
+        let worker = thread::spawn(move || {
+            for response in responses {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let (mut stream, _) = loop {
+                    match listener.accept() {
+                        Ok(connection) => break connection,
+                        Err(error)
+                            if error.kind() == std::io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("mock RPC accept failed: {error}"),
+                    }
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .expect("set mock request timeout");
+                let mut request = [0_u8; 4096];
+                let read = stream.read(&mut request).expect("read mock RPC request");
+                assert!(read > 0, "client sent a non-empty JSON-RPC request");
+                let payload =
+                    serde_json::to_vec(&response).expect("serialize mock RPC response");
+                let headers = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                stream
+                    .write_all(headers.as_bytes())
+                    .expect("write mock HTTP headers");
+                stream
+                    .write_all(&payload)
+                    .expect("write mock JSON-RPC body");
+                stream.flush().expect("flush mock response");
+            }
+        });
+        (format!("http://{address}"), worker)
+    }
+
+    fn rpc_response(id: u64, result: Value) -> Value {
+        json!({"jsonrpc":"2.0","id":id,"result":result})
+    }
+
+    #[test]
+    fn mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_end() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        const WALLET: &str = "So11111111111111111111111111111111111111112";
+        const OTHER: &str = "11111111111111111111111111111112";
+        const SIGNATURE: &str =
+            "1111111111111111111111111111111111111111111111111111111111111112";
+        const USDC: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+        let block_time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock after Unix epoch")
+            .as_secs() as i64;
+        let transaction = json!({
+            "slot": 103,
+            "transaction": {
+                "message": {
+                    "header": {"numRequiredSignatures": 1},
+                    "accountKeys": [
+                        {"pubkey": WALLET, "signer": true, "writable": true},
+                        {"pubkey": "ASSET_TOKEN_ACCOUNT", "signer": false, "writable": true},
+                        {"pubkey": "QUOTE_TOKEN_ACCOUNT", "signer": false, "writable": true},
+                        {"pubkey": "JUPITER_PROGRAM", "signer": false, "writable": false}
+                    ],
+                    "instructions": [{
+                        "program": "jupiter",
+                        "programId": "JUPITER_PROGRAM",
+                        "parsed": {"type": "swap"}
+                    }]
+                }
+            },
+            "meta": {
+                "err": null,
+                "fee": 5000,
+                "preBalances": [10000000, 0, 0, 0],
+                "postBalances": [9995000, 0, 0, 0],
+                "preTokenBalances": [
+                    {
+                        "accountIndex": 1,
+                        "mint": "MINT_A",
+                        "owner": WALLET,
+                        "uiTokenAmount": {"amount": "0", "decimals": 6}
+                    },
+                    {
+                        "accountIndex": 2,
+                        "mint": USDC,
+                        "owner": WALLET,
+                        "uiTokenAmount": {"amount": "2500000", "decimals": 6}
+                    }
+                ],
+                "postTokenBalances": [
+                    {
+                        "accountIndex": 1,
+                        "mint": "MINT_A",
+                        "owner": WALLET,
+                        "uiTokenAmount": {"amount": "100", "decimals": 6}
+                    },
+                    {
+                        "accountIndex": 2,
+                        "mint": USDC,
+                        "owner": WALLET,
+                        "uiTokenAmount": {"amount": "0", "decimals": 6}
+                    }
+                ]
+            }
+        });
+
+        let (endpoint, server) = spawn_mock_rpc(vec![
+            rpc_response(
+                6,
+                json!([{
+                    "signature": SIGNATURE,
+                    "slot": 103,
+                    "err": null,
+                    "confirmationStatus": "confirmed",
+                    "blockTime": null
+                }]),
+            ),
+            rpc_response(4, transaction.clone()),
+            rpc_response(7, json!(block_time)),
+            rpc_response(6, json!([])),
+        ]);
+        let client = Arc::new(
+            SolanaRpcClient::new(RpcConfig {
+                endpoint,
+                timeout: Duration::from_secs(3),
+                retries: 0,
+                backoff: Duration::ZERO,
+                min_interval: Duration::ZERO,
+            })
+            .expect("construct client against loopback-only RPC fixture"),
+        );
+
+        let directory = tempfile::tempdir().expect("create disposable database directory");
+        let database = directory.path().join("paper-queue-e2e.db");
+        let profile_store = ProfileStore::open(&database).expect("open disposable profile store");
+        let profile_id = profile_store
+            .create_profile(
+                "Mock RPC E2E",
+                None,
+                Some(json!({
+                    "allowed_sides":"BUY",
+                    "sizing_mode":"FIXED_USD",
+                    "sizing_value":"5",
+                    "max_buy_usd":"5"
+                })),
+            )
+            .expect("create paper-only profile");
+        profile_store
+            .update_profile(&profile_id, None, None, Some("active"))
+            .expect("activate fixture profile");
+        profile_store
+            .associate_source_wallet(&profile_id, WALLET)
+            .expect("associate public source wallet");
+        drop(profile_store);
+
+        let signature_store =
+            SignatureStore::open(&database).expect("open shared disposable signature store");
+        assert!(signature_store
+            .mark_baseline(WALLET)
+            .expect("seed existing wallet baseline"));
+        drop(signature_store);
+
+        let report = run_paper_queue_once_with_client(
+            PaperQueueOptions {
+                profile_id: profile_id.clone(),
+                wallet: WALLET.to_string(),
+                database: database.clone(),
+                limit: 25,
+                initial_usd: "100".to_string(),
+            },
+            client,
+            ExecutionPolicy::default(),
+        )
+        .expect("run one-shot profile-to-paper-queue application path");
+
+        assert_eq!(report["profile_id"], profile_id);
+        assert_eq!(report["wallet"], WALLET);
+        assert_eq!(report["transactions_observed"], 1);
+        assert_eq!(report["queued_orders"].as_array().unwrap().len(), 1);
+        assert_eq!(report["queue_policy"], "fresh_lane_only");
+        assert_eq!(report["history_lane_order_creation"], false);
+        assert_eq!(report["paper_fill_execution"], "not_attempted");
+        assert_eq!(report["monitor_worker_stopped"], true);
+        assert_eq!(report["monitor_shutdown_timeout_seconds"], 15);
+        assert_eq!(report["live_trading_enabled"], false);
+        assert_eq!(report["signing_available"], false);
+        assert_eq!(report["broadcast_available"], false);
+
+        let simulator =
+            PaperSimulator::open(&database, &BTreeMap::new()).expect("reopen paper ledger");
+        assert_eq!(simulator.balances()["USD"], BigDecimal::from_str("100").unwrap());
+        assert_eq!(simulator.orders().len(), 1);
+        assert_eq!(
+            simulator.reserved_balance("USD"),
+            BigDecimal::from_str("5").unwrap()
+        );
+        assert_eq!(
+            simulator.available_balance("USD"),
+            BigDecimal::from_str("95").unwrap()
+        );
+        assert!(simulator.fills().is_empty());
+        let order = simulator.orders().values().next().unwrap();
+        assert_eq!(order.status, "CREATED");
+        assert_eq!(order.side, "BUY");
+        assert_eq!(order.details["source_wallet"], WALLET);
+        assert_eq!(order.details["source_signature"], SIGNATURE);
+        assert_eq!(order.details["real_trading"], false);
+        assert_eq!(order.details["transaction_broadcast"], false);
+
+        let reopened_signatures =
+            SignatureStore::open(&database).expect("reopen signature evidence store");
+        assert_eq!(
+            reopened_signatures
+                .get_status(WALLET, SIGNATURE)
+                .unwrap()
+                .as_deref(),
+            Some("processed")
+        );
+        let evidence = reopened_signatures
+            .get_transaction_record(WALLET, SIGNATURE)
+            .unwrap()
+            .expect("persisted source transaction evidence");
+        assert_eq!(evidence.raw_transaction, Some(transaction));
+        assert_eq!(evidence.status, "processed");
+
+        server.join().expect("mock RPC served the bounded scan sequence");
     }
 
     #[test]

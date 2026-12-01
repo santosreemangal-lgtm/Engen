@@ -506,3 +506,12 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - The log reported five rustfmt line-wrap differences in the new mock RPC helper/test. No compile, runtime or assertion result was produced because later steps were skipped.
 - Applied exactly those rustfmt line-wrap changes in commit `7c924bdbe0be0c67753a7edacd02cbc0b29e76b1`; no behavior, test assertions, dependencies or safety policy changed.
 - Exact-head Actions must be rerun on the final code+documentation head. The E2E test remains NOT VERIFIED until all configured checks pass.
+
+
+### Test-only wait bound
+
+- The PR #68 Run #703 (`46570125617`) reached the Rust unit/integration test step after formatting passed, but it was still in progress when the test-bound refinement was pushed; its run was superseded by the newer head and is not counted as a test result.
+- Added an explicit `scan_wait_timeout` parameter to the shared one-shot helper. The production CLI continues to pass its existing 600-second bounded scan wait; the loopback E2E passes 10 seconds so a fixture or worker-state failure cannot leave the test waiting for the production timeout.
+- The independent worker shutdown remains bounded at 15 seconds.
+- Follow-up code commit: `1b56f823170fdaa972c300f3f986ab48e9de261c`.
+- New exact-head Actions must verify this refinement and the E2E; no test result is inferred from the superseded Run #703.

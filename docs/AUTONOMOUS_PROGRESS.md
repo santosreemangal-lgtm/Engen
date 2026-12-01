@@ -444,3 +444,100 @@ Verify all configured Actions checks on the final PR #67 head. If green, add the
 - Run #697 (`46350556420`) was a formatting-only failure on the immediately preceding code head; the single rustfmt line-wrap was corrected in `e340b015018e1a3888a3e630e5a654b5a0f487ee`.
 - Run #699 is the verification evidence for the code changes in PR #67. A subsequent documentation-only commit may trigger another CI run; do not reinterpret the passing code-head run as production/runtime acceptance.
 - PR #67 remains Draft and unmerged. The command is still one-shot, queues orders only, and does not execute fills or provide a continuous runtime.
+
+
+## 2026-12-01 — Add loopback mock-RPC paper-queue application E2E
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Canonical migration PR: #48 (open, Draft, unmerged).
+- Stacked parent: PR #67 (open, Draft, unmerged; exact-head Run #700 passed).
+- Base branch: `feat/rust-paper-queue-bootstrap-20261130`.
+- Base SHA: `30761666048d01c1935cdc63ec5bdf462c9ff017`.
+- Feature branch: `test/rust-paper-queue-mock-rpc-e2e-run11-20261201`.
+- Implementation commit: `9a30800ce93a26f002f8c466476e5c4dfb14b6dd`.
+- Follow-up cleanup commit: `3668cbc7883a3fb04e543f3760390451a8b56420`.
+- Latest code head before this progress-only update: `3668cbc7883a3fb04e543f3760390451a8b56420`.
+- Status: IMPLEMENTED; feature-branch Actions NOT YET RUN; local Cargo commands NOT TESTED.
+
+### Acceptance item
+
+PR #67's exact-head CI passed, but its own review identified a missing offline end-to-end proof for the bounded Rust paper queue application path. Add a loopback-only mock-RPC test covering the active profile/wallet scope, durable monitor lease, transaction discovery/processing, Fresh-only order queue, persisted evidence and bounded worker shutdown.
+
+### Change
+
+- Extracted `run_paper_queue_once_with_client` as the shared application path. The production CLI still constructs its RPC client only after `paper_queue_rpc_endpoint` enforces the free public endpoint policy; the injected client is used only by the unit-test path.
+- Added a loopback TCP JSON-RPC fixture with a bounded accept timeout. It serves a signature page, a synthetic Jupiter-like BUY transaction, a block-time recovery response and an empty follow-up page. No public RPC endpoint is contacted by this test.
+- Created a disposable SQLite database and a test-only active profile associated with one public source wallet; seeded that wallet's baseline before the one-shot scan.
+- Ran the actual monitor service with its durable profile/wallet lease, the actual read-only transaction monitor, and the existing lease-aware paper queue.
+- Asserted exactly one Fresh BUY order is queued, its USD reservation is persisted, the source transaction evidence remains available, no fill is executed, and the monitor worker stops within the configured 15-second shutdown bound.
+- Added explicit report fields `monitor_worker_stopped` and `monitor_shutdown_timeout_seconds` so the one-shot command reports bounded shutdown completion.
+- The existing `history_lane_results_are_never_queued_for_paper_execution` unit test remains in place; this new E2E fixture exercises a Fresh candidate rather than pretending to create a History candidate.
+
+### Files changed
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Extract injectable one-shot application-service boundary without relaxing the production RPC allowlist.
+  - Add loopback mock-RPC fixture and disposable-SQLite E2E coverage.
+  - Report successful bounded worker shutdown.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record this E2E task, exact base/head, CI state and remaining gates.
+
+### Verification
+
+- Parent PR #67 exact-head Actions Run #700 (`46351008496`) completed SUCCESS on base SHA `30761666048d01c1935cdc63ec5bdf462c9ff017`: formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2/8 references, dashboard/browser syntax and Clippy passed.
+- New feature-branch Actions will be triggered by the Draft PR. This E2E test is NOT VERIFIED until formatting, Rust tests, Clippy and all configured workflow checks pass on the exact final head.
+- Local `cargo fmt`, `cargo test` and `cargo clippy`: NOT TESTED in this GitHub-only execution.
+
+### Safety and limitations
+
+- The mock RPC server binds only to loopback and returns synthetic fixture data; no live/public RPC request is made by the new test.
+- All profile, signature and paper-ledger writes are confined to a disposable temporary SQLite database.
+- The test queues one paper order but intentionally does not execute a fill or access market data.
+- No new dependency, real user database access, evidence deletion, live trading, signing, key handling, broadcasting, merge, deployment or cutover.
+
+### Next task
+
+After exact-head CI passes, extend fault/restart E2E coverage around lease loss and process restart while preserving order/fill/source evidence. Then implement bounded, lease-aware execution of only newly queued paper order IDs using read-only market snapshots, with explicit missing/stale-price and owner-loss tests. Do not claim a continuous runtime or production acceptance from this one-shot E2E.
+
+
+### Formatting-only CI follow-up
+
+- PR #68 Run #701 (`46570056651`) checked merge head containing source head `903584299f9f3af6e97c4987ad5f5bad0dc5c2a8` and failed only at `cargo fmt --all -- --check`.
+- The log reported five rustfmt line-wrap differences in the new mock RPC helper/test. No compile, runtime or assertion result was produced because later steps were skipped.
+- Applied exactly those rustfmt line-wrap changes in commit `7c924bdbe0be0c67753a7edacd02cbc0b29e76b1`; no behavior, test assertions, dependencies or safety policy changed.
+- Exact-head Actions must be rerun on the final code+documentation head. The E2E test remains NOT VERIFIED until all configured checks pass.
+
+
+### Test-only wait bound
+
+- The PR #68 Run #703 (`46570125617`) reached the Rust unit/integration test step after formatting passed, but it was still in progress when the test-bound refinement was pushed; its run was superseded by the newer head and is not counted as a test result.
+- Added an explicit `scan_wait_timeout` parameter to the shared one-shot helper. The production CLI continues to pass its existing 600-second bounded scan wait; the loopback E2E passes 10 seconds so a fixture or worker-state failure cannot leave the test waiting for the production timeout.
+- The independent worker shutdown remains bounded at 15 seconds.
+- Follow-up code commit: `1b56f823170fdaa972c300f3f986ab48e9de261c`.
+- New exact-head Actions must verify this refinement and the E2E; no test result is inferred from the superseded Run #703.
+
+
+### Paper-only bootstrap guard correction
+
+- PR #68 Run #703 (`46570125617`) passed Rust formatting and ran the Rust suite: library tests reported 188 passed; the binary test target reported 7 passed and the new E2E failed.
+- Exact failure: `LiveExecutionDisabled` from `PaperSimulator::assert_paper_only()`. Inspection showed that method is documented to always call `block_live_execution()`; it is an unconditional live-execution denial, not a validator for a paper-only simulator. Calling it from the paper queue bootstrap made every queue run fail closed before scanning.
+- Removed that unconditional blocker call from the paper-only bootstrap and replaced it with an explicit fail-closed check of `LIVE_TRADING_ENABLED` and `LIVE_EXECUTION_IMPLEMENTED`. Both constants remain false. The `safety::block_live_execution()` implementation and its always-fail test were not changed.
+- No live execution, signing, broadcast or key-handling capability was added. This fix allows only the existing paper queue path to proceed while the compile-time live capability flags remain disabled.
+- Fix commit: `d26ebb970feccc5264fe1946103aab9b5ab7a6bb`.
+- Run #704 (`46570459950`) on the immediately preceding test-wait-only head was cancelled when the fix was pushed; it is not a test result.
+- New exact-head CI is pending. The E2E remains NOT VERIFIED until the corrected final head passes the full workflow.
+
+
+### Final exact-code-head verification — PR #68
+
+- Verified code/document head: `84e0b2b5bd9f1f1594fb56457184dd14fa238a6f`.
+- GitHub Actions Run #707 (`46570581441`) completed **SUCCESS** on that exact SHA.
+- `cargo fmt --all -- --check`: PASS.
+- Rust unit/integration targets: PASS. The library target reported 188 passed; the binary target reported 8 passed, including `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_end`; all remaining integration test targets also passed.
+- Public Solana mainnet read-only RPC smoke: PASS.
+- Python Phase 2 behavioral-reference tests: PASS.
+- Python Phase 8 P&L/ROI behavioral-reference tests: PASS.
+- Dashboard backend/browser syntax: PASS.
+- `cargo clippy --all-targets -- -D warnings`: PASS.
+- Local Cargo commands: NOT TESTED; verification was performed by GitHub Actions only.
+- PR #68 remains Draft and unmerged. This verifies the bounded one-shot Fresh BUY queue path only; it does not establish continuous-runtime, fill-execution, restart/fault, dashboard/API, differential-parity or latency acceptance.

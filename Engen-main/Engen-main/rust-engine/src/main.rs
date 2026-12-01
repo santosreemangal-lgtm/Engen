@@ -298,8 +298,12 @@ fn run_paper_queue_once(options: PaperQueueOptions) -> Result<(), Box<dyn Error>
         min_interval: Duration::from_secs_f64(config.rpc_min_interval_seconds),
     })?);
 
-    let report =
-        run_paper_queue_once_with_client(options, client, config.paper_execution_policy())?;
+    let report = run_paper_queue_once_with_client(
+        options,
+        client,
+        config.paper_execution_policy(),
+        Duration::from_secs(PAPER_QUEUE_WAIT_TIMEOUT_SECONDS),
+    )?;
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
@@ -310,6 +314,7 @@ fn run_paper_queue_once_with_client(
     options: PaperQueueOptions,
     client: Arc<SolanaRpcClient>,
     execution_policy: ExecutionPolicy,
+    scan_wait_timeout: Duration,
 ) -> Result<Value, Box<dyn Error>> {
     // All three stores deliberately share the one explicit SQLite path so the
     // paper simulator can fence order commits with the monitor lease atomically.
@@ -418,7 +423,7 @@ fn run_paper_queue_once_with_client(
     )?;
 
     service.start(std::slice::from_ref(&options.wallet))?;
-    let deadline = Instant::now() + Duration::from_secs(PAPER_QUEUE_WAIT_TIMEOUT_SECONDS);
+    let deadline = Instant::now() + scan_wait_timeout;
     let final_state = loop {
         let status = service.status()?;
         let state = status
@@ -872,6 +877,7 @@ mod tests {
             },
             client,
             ExecutionPolicy::default(),
+            Duration::from_secs(10),
         )
         .expect("run one-shot profile-to-paper-queue application path");
 

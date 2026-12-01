@@ -343,7 +343,16 @@ fn run_paper_queue_once_with_client(
         .get("USD")
         .map(ToString::to_string)
         .ok_or_else(|| invalid_input("A persistent USD paper balance is required."))?;
-    simulator.assert_paper_only()?;
+    // This path creates paper orders only. The simulator's assert_paper_only()
+    // is the unconditional live-execution blocker, not a paper-ledger validator.
+    // Keep this bootstrap fail-closed if live capability constants ever change.
+    if engen_engine::safety::LIVE_TRADING_ENABLED
+        || engen_engine::safety::LIVE_EXECUTION_IMPLEMENTED
+    {
+        return Err(invalid_input(
+            "Paper queue requires live trading and live execution to remain disabled.",
+        ));
+    }
 
     let copy_settings = CopySettings::from_json(Some(&profile.settings))
         .map_err(|_| invalid_input("Profile paper-copy settings are invalid."))?;

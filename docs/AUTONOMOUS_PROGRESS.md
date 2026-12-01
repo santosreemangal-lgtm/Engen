@@ -498,3 +498,11 @@ PR #67's exact-head CI passed, but its own review identified a missing offline e
 ### Next task
 
 After exact-head CI passes, extend fault/restart E2E coverage around lease loss and process restart while preserving order/fill/source evidence. Then implement bounded, lease-aware execution of only newly queued paper order IDs using read-only market snapshots, with explicit missing/stale-price and owner-loss tests. Do not claim a continuous runtime or production acceptance from this one-shot E2E.
+
+
+### Formatting-only CI follow-up
+
+- PR #68 Run #701 (`46570056651`) checked merge head containing source head `903584299f9f3af6e97c4987ad5f5bad0dc5c2a8` and failed only at `cargo fmt --all -- --check`.
+- The log reported five rustfmt line-wrap differences in the new mock RPC helper/test. No compile, runtime or assertion result was produced because later steps were skipped.
+- Applied exactly those rustfmt line-wrap changes in commit `7c924bdbe0be0c67753a7edacd02cbc0b29e76b1`; no behavior, test assertions, dependencies or safety policy changed.
+- Exact-head Actions must be rerun on the final code+documentation head. The E2E test remains NOT VERIFIED until all configured checks pass.

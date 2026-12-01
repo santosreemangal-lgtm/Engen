@@ -719,8 +719,7 @@ mod tests {
                 let mut request = [0_u8; 4096];
                 let read = stream.read(&mut request).expect("read mock RPC request");
                 assert!(read > 0, "client sent a non-empty JSON-RPC request");
-                let payload =
-                    serde_json::to_vec(&response).expect("serialize mock RPC response");
+                let payload = serde_json::to_vec(&response).expect("serialize mock RPC response");
                 let headers = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     payload.len()
@@ -746,8 +745,7 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         const WALLET: &str = "So11111111111111111111111111111111111111112";
-        const SIGNATURE: &str =
-            "1111111111111111111111111111111111111111111111111111111111111112";
+        const SIGNATURE: &str = "1111111111111111111111111111111111111111111111111111111111111112";
         const USDC: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
         let block_time = SystemTime::now()
@@ -892,7 +890,10 @@ mod tests {
 
         let simulator =
             PaperSimulator::open(&database, &BTreeMap::new()).expect("reopen paper ledger");
-        assert_eq!(simulator.balances()["USD"], BigDecimal::from_str("100").unwrap());
+        assert_eq!(
+            simulator.balances()["USD"],
+            BigDecimal::from_str("100").unwrap()
+        );
         assert_eq!(simulator.orders().len(), 1);
         assert_eq!(
             simulator.reserved_balance("USD"),
@@ -927,7 +928,9 @@ mod tests {
         assert_eq!(evidence.raw_transaction, Some(transaction));
         assert_eq!(evidence.status, "processed");
 
-        server.join().expect("mock RPC served the bounded scan sequence");
+        server
+            .join()
+            .expect("mock RPC served the bounded scan sequence");
     }
 
     #[test]

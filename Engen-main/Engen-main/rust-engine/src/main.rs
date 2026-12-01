@@ -687,7 +687,7 @@ mod tests {
         assert_eq!(profile.source_wallets, vec![wallet.to_string()]);
     }
 
-    fn spawn_mock_rpc(responses: Vec<Value>) -> (String, thread::JoinHandle<()>) {
+    fn spawn_mock_rpc(responses: Vec<Value>) -> (String, std::thread::JoinHandle<()>) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         use std::thread;
@@ -746,7 +746,6 @@ mod tests {
         use std::time::{SystemTime, UNIX_EPOCH};
 
         const WALLET: &str = "So11111111111111111111111111111111111111112";
-        const OTHER: &str = "11111111111111111111111111111112";
         const SIGNATURE: &str =
             "1111111111111111111111111111111111111111111111111111111111111112";
         const USDC: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";

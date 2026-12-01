@@ -515,3 +515,14 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - The independent worker shutdown remains bounded at 15 seconds.
 - Follow-up code commit: `1b56f823170fdaa972c300f3f986ab48e9de261c`.
 - New exact-head Actions must verify this refinement and the E2E; no test result is inferred from the superseded Run #703.
+
+
+### Paper-only bootstrap guard correction
+
+- PR #68 Run #703 (`46570125617`) passed Rust formatting and ran the Rust suite: library tests reported 188 passed; the binary test target reported 7 passed and the new E2E failed.
+- Exact failure: `LiveExecutionDisabled` from `PaperSimulator::assert_paper_only()`. Inspection showed that method is documented to always call `block_live_execution()`; it is an unconditional live-execution denial, not a validator for a paper-only simulator. Calling it from the paper queue bootstrap made every queue run fail closed before scanning.
+- Removed that unconditional blocker call from the paper-only bootstrap and replaced it with an explicit fail-closed check of `LIVE_TRADING_ENABLED` and `LIVE_EXECUTION_IMPLEMENTED`. Both constants remain false. The `safety::block_live_execution()` implementation and its always-fail test were not changed.
+- No live execution, signing, broadcast or key-handling capability was added. This fix allows only the existing paper queue path to proceed while the compile-time live capability flags remain disabled.
+- Fix commit: `d26ebb970feccc5264fe1946103aab9b5ab7a6bb`.
+- Run #704 (`46570459950`) on the immediately preceding test-wait-only head was cancelled when the fix was pushed; it is not a test result.
+- New exact-head CI is pending. The E2E remains NOT VERIFIED until the corrected final head passes the full workflow.

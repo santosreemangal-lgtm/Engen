@@ -422,6 +422,13 @@ Reviewing the new CLI's blank-ledger seed path found a cross-process TOCTOU gap 
 - Applied exactly those rustfmt changes in commit `f9114e6940e5f9e311806d4024d2d487cc2a526d`; no test assertion or runtime logic was changed.
 - The newer exact-head Actions run must pass formatting and all remaining steps before this test is VERIFIED.
 
+### CI compile follow-up
+
+- Exact-head Run #46804670186 on `d569c797ff67ba8cf7a0777f69ba8f50514c42b0` passed Rust formatting, then failed compiling the binary test target with Rust error E0382.
+- The new post-fill evidence assertion reused `transaction` after the earlier `assert_eq!(evidence.raw_transaction, Some(transaction))` had moved the JSON value. The failure was a test-fixture ownership issue; no runtime code or test was skipped.
+- Corrected the earlier assertion to compare against `Some(transaction.clone())` in commit `28b0da18eb1d9e8a7ec73812b73dcb31a98630e7`, preserving the fixture for the later evidence-retention assertion.
+- A new exact-head Actions run is required. This is the second focused fix cycle; if the next exact-head run still fails, stop and mark this task BLOCKED rather than continuing unbounded retries.
+
 ### Safety and remaining gaps
 
 - The change prevents a stale process-local snapshot from overwriting a newly persisted starting balance.
@@ -559,7 +566,8 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - Initial code commit: `045ade0afa31965a1dbf264520d238443d04d183`.
 - Follow-up code/format clarification commit: `f72a923e773e1c529e812f416953f6a381b696e9`.
 - Rustfmt correction commit: `f9114e6940e5f9e311806d4024d2d487cc2a526d`.
-- Latest documentation head before this CI follow-up: `39c92224bf6fbb2de9cb4748b6cd0d941815f439`.
+- Ownership correction commit: `28b0da18eb1d9e8a7ec73812b73dcb31a98630e7`.
+- Latest documentation head before this CI follow-up: `d569c797ff67ba8cf7a0777f69ba8f50514c42b0`.
 - Status: IMPLEMENTED; exact-head Actions NOT YET RUN; local Cargo commands NOT TESTED.
 
 ### Acceptance item

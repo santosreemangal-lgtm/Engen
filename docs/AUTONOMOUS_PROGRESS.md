@@ -415,6 +415,13 @@ Reviewing the new CLI's blank-ledger seed path found a cross-process TOCTOU gap 
 - The balance initialization fix is committed on PR #67. A new exact-head Actions run after the final progress-document commit is required.
 - Local Cargo formatting/tests/Clippy: NOT TESTED in this GitHub-only execution.
 
+### CI formatting follow-up
+
+- PR #69 Run #46804512467 on head `f837257eccd78e08499a06d52a315c37ea7cf884` failed only at `cargo fmt --all -- --check`.
+- The job log identified four rustfmt-only layout changes in the new test: two `PaperSimulator::open` line wraps, one persisted-ledger line wrap, and one multiline `assert_eq!`. Rust tests, RPC smoke, Python references, dashboard syntax and Clippy were skipped because formatting failed first.
+- Applied exactly those rustfmt changes in commit `f9114e6940e5f9e311806d4024d2d487cc2a526d`; no test assertion or runtime logic was changed.
+- The newer exact-head Actions run must pass formatting and all remaining steps before this test is VERIFIED.
+
 ### Safety and remaining gaps
 
 - The change prevents a stale process-local snapshot from overwriting a newly persisted starting balance.
@@ -551,7 +558,8 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - Feature branch: `test/rust-paper-fill-lease-restart-e2e-20261202`.
 - Initial code commit: `045ade0afa31965a1dbf264520d238443d04d183`.
 - Follow-up code/format clarification commit: `f72a923e773e1c529e812f416953f6a381b696e9`.
-- Latest documentation head before CI result: `39c92224bf6fbb2de9cb4748b6cd0d941815f439`.
+- Rustfmt correction commit: `f9114e6940e5f9e311806d4024d2d487cc2a526d`.
+- Latest documentation head before this CI follow-up: `39c92224bf6fbb2de9cb4748b6cd0d941815f439`.
 - Status: IMPLEMENTED; exact-head Actions NOT YET RUN; local Cargo commands NOT TESTED.
 
 ### Acceptance item

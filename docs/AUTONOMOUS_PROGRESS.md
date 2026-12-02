@@ -541,3 +541,56 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - `cargo clippy --all-targets -- -D warnings`: PASS.
 - Local Cargo commands: NOT TESTED; verification was performed by GitHub Actions only.
 - PR #68 remains Draft and unmerged. This verifies the bounded one-shot Fresh BUY queue path only; it does not establish continuous-runtime, fill-execution, restart/fault, dashboard/API, differential-parity or latency acceptance.
+
+## 2026-12-02 — Lease-loss fenced paper-fill restart E2E
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Canonical migration PR: #48 (`rewrite/rust-backend-20261109`, open, Draft, unmerged).
+- Verified parent stack: PR #68 (`test/rust-paper-queue-mock-rpc-e2e-run11-20261201`, open, Draft, unmerged).
+- Base SHA: `08b1d2140ca518a13f306a1588dbb4a350ba95a8`.
+- Feature branch: `test/rust-paper-fill-lease-restart-e2e-20261202`.
+- Code commit: `045ade0afa31965a1dbf264520d238443d04d183`.
+- Status: IMPLEMENTED; exact-head Actions NOT YET RUN; local Cargo commands NOT TESTED.
+
+### Acceptance item
+
+The existing mock-RPC application E2E proved profile/wallet → durable monitor lease → read-only scan → Fresh-only order queue → bounded worker shutdown. Existing component tests separately covered lease reclaim and lease-aware fill execution. The missing combined proof was that a queued persistent order remains unfilled when its monitor lease is lost, then can be recovered and filled exactly once after reopening the same disposable database with the successor owner.
+
+### Change
+
+Extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_end` after its original queue/evidence assertions:
+
+1. Reopen the disposable SignatureStore and PaperSimulator after the one-shot monitor worker has stopped.
+2. Claim the profile/wallet monitor lease as an initial owner and create its PaperCommitLease token.
+3. Expire that lease in the disposable SQLite fixture and atomically reclaim it as a successor owner.
+4. Reopen the paper ledger and attempt execution with the stale owner token and a fresh, synthetic USD/liquidity snapshot.
+5. Assert the runner reports `LEASE_UNAVAILABLE`, leaves the order `CREATED`, preserves the $5 USD reservation and $100 balance, and commits no fill.
+6. Reopen the ledger with the successor owner's lease and the same synthetic market-data contract; assert exactly one fill and a `FILLED` order.
+7. Reopen again and retry; assert no second fill is created, the reservation remains zero, and the source transaction's processed status/raw evidence remain retained.
+
+### Files changed
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Extend the loopback/mock-RPC application E2E with expired-owner rejection, successor-owner recovery, fill persistence and idempotent retry checks.
+  - All database operations remain inside the test's disposable temporary SQLite directory; the market snapshot is synthetic and no external market-data request is made.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record this task, base/code/document heads, verification evidence and remaining gates.
+
+### Verification
+
+- Parent PR #68 exact documentation head: GitHub Actions Run #708 (`46570935093`) completed SUCCESS on `08b1d2140ca518a13f306a1588dbb4a350ba95a8`.
+- Run #708 job `rust`: SUCCESS. Its steps passed Rust formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2/8 reference suites, dashboard/browser syntax and Clippy.
+- New branch code commit `045ade0afa31965a1dbf264520d238443d04d183` has not yet received its own PR-triggered Actions result. Do not treat the new lease-loss/restart assertions as verified until all configured checks pass on the final code+documentation head.
+- Local `cargo fmt`, `cargo test` and `cargo clippy`: NOT TESTED in this GitHub-only execution.
+
+### Safety and remaining gaps
+
+- The new fault injection changes only the test's disposable `monitor_leases` row; it does not access user data.
+- No orders, fills, reservations, source evidence or audit rows are deleted or pruned. The test asserts evidence survives.
+- No new dependency, live trading, signing, key handling, transaction broadcast, merge, deployment or cutover.
+- This verifies one profile/wallet BUY-fill recovery scenario only. SELL proportionality/full-close, broader market-data failure recovery, continuous runtime orchestration, HTTP/API parity, full Python/Rust differential parity and the under-100-ms receipt-to-ledger benchmark remain open.
+- PR #48 remains Draft/unmerged; this feature branch remains a child of the verified PR #68 stack, which itself descends from PR #61 directly based on the canonical PR #48 head.
+
+### Next task
+
+Run exact-head Actions for this branch. If green, continue with a separate offline/mock-RPC E2E for proportional SELL and full-position close across restart, including no-oversell and idempotent fill assertions. Do not claim continuous-runtime or full migration acceptance from these bounded tests.

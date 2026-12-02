@@ -427,7 +427,21 @@ Reviewing the new CLI's blank-ledger seed path found a cross-process TOCTOU gap 
 - Exact-head Run #46804670186 on `d569c797ff67ba8cf7a0777f69ba8f50514c42b0` passed Rust formatting, then failed compiling the binary test target with Rust error E0382.
 - The new post-fill evidence assertion reused `transaction` after the earlier `assert_eq!(evidence.raw_transaction, Some(transaction))` had moved the JSON value. The failure was a test-fixture ownership issue; no runtime code or test was skipped.
 - Corrected the earlier assertion to compare against `Some(transaction.clone())` in commit `28b0da18eb1d9e8a7ec73812b73dcb31a98630e7`, preserving the fixture for the later evidence-retention assertion.
-- A new exact-head Actions run is required. This is the second focused fix cycle; if the next exact-head run still fails, stop and mark this task BLOCKED rather than continuing unbounded retries.
+- The corrected final PR head passed the complete configured GitHub Actions workflow in Run #46804816635. No further fix/retest cycle was needed.
+
+### Final PR #69 Actions verification
+
+- PR head SHA tested: `c858ca7ce78710901081f558f64c229f947c6645`.
+- GitHub Actions Run #46804816635 completed **SUCCESS**: https://github.com/santosreemangal-lgtm/Engen/actions/runs/46804816635.
+- The pull-request workflow checked out merge commit `380cad0b1181b25cdbac0a47986dcf340829e30a` (PR head merged into base `08b1d2140ca518a13f306a1588dbb4a350ba95a8`); the workflow run's head SHA is the PR head above.
+- `cargo fmt --all -- --check`: PASS.
+- `cargo test --all-targets`: PASS. Library 188 tests; binary 8 tests; additional integration targets 4, 1 and 7 tests — all passed. The extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_end` test explicitly passed.
+- `cargo test --test public_rpc_smoke -- --nocapture`: PASS (1 test; read-only public RPC).
+- Python Phase 2 behavioral-reference suites: PASS (102 + 5 + 10 + 17 + 11 = 145 tests).
+- Python Phase 8 P&L/ROI suite: PASS (38 tests).
+- Dashboard backend/browser syntax checks: PASS.
+- `cargo clippy --all-targets -- -D warnings`: PASS.
+- Local Cargo commands remain NOT TESTED; all verification above is GitHub Actions evidence.
 
 ### Safety and remaining gaps
 
@@ -567,7 +581,7 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - Follow-up code/format clarification commit: `f72a923e773e1c529e812f416953f6a381b696e9`.
 - Rustfmt correction commit: `f9114e6940e5f9e311806d4024d2d487cc2a526d`.
 - Ownership correction commit: `28b0da18eb1d9e8a7ec73812b73dcb31a98630e7`.
-- Latest documentation head before this CI follow-up: `d569c797ff67ba8cf7a0777f69ba8f50514c42b0`.
+- Latest documentation head before final verification update: `c858ca7ce78710901081f558f64c229f947c6645`.
 - Status: IMPLEMENTED; exact-head Actions NOT YET RUN; local Cargo commands NOT TESTED.
 
 ### Acceptance item

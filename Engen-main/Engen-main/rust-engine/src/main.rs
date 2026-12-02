@@ -940,8 +940,171 @@ mod tests {
             .get_transaction_record(WALLET, SIGNATURE)
             .unwrap()
             .expect("persisted source transaction evidence");
-        assert_eq!(evidence.raw_transaction, Some(transaction));
+        assert_eq!(evidence.raw_transaction, Some(transaction.clone()));
         assert_eq!(evidence.status, "processed");
+
+        // Simulate a crashed worker whose lease expires and is reclaimed by a successor.
+        // The old commit token must not fill the persisted order after ownership changes.
+        let order_id = order.order_id.clone();
+        drop(simulator);
+        let lease_store =
+            SignatureStore::open(&database).expect("reopen signature store for lease recovery");
+        let lease_scope = format!("profile:{profile_id}:wallet:{WALLET}");
+        let lease_now = Utc::now().timestamp();
+        assert!(lease_store
+            .claim_monitor_lease(&lease_scope, "stale-e2e-owner", lease_now, 90)
+            .expect("claim disposable stale-owner lease"));
+        let stale_lease = engen_engine::paper_simulator::PaperCommitLease::new(
+            &lease_store,
+            &lease_scope,
+            "stale-e2e-owner",
+        )
+        .expect("capture the original commit lease");
+
+        let lease_connection =
+            rusqlite::Connection::open(&database).expect("open disposable lease fixture");
+        assert_eq!(
+            lease_connection
+                .execute(
+                    "UPDATE monitor_leases SET expires_at=0 WHERE scope=?1",
+                    [lease_scope.as_str()],
+                )
+                .expect("expire the simulated crashed worker lease"),
+            1
+        );
+        assert!(lease_store
+            .claim_monitor_lease(
+                &lease_scope,
+                "recovery-e2e-owner",
+                lease_now.saturating_add(1),
+                90,
+            )
+            .expect("successor must reclaim the expired lease"));
+        drop(lease_connection);
+
+        let stale_price_time = Utc::now().to_rfc3339();
+        let stale_price = engen_engine::pnl::MarketPrice::new(
+            "MINT_A",
+            "1",
+            "USD",
+            "mock-restart-market-data",
+            stale_price_time.clone(),
+            Some("25000"),
+            Some("mock-liquidity".to_string()),
+            Some(stale_price_time),
+        )
+        .expect("construct fresh disposable market snapshot");
+        {
+            let mut restarted_simulator = PaperSimulator::open(&database, &BTreeMap::new())
+                .expect("reopen ledger before stale-owner attempt");
+            let stale_outcomes =
+                engen_engine::paper_copy_runner::execute_pending_paper_orders_with_at_and_policy_and_commit_lease(
+                    &mut restarted_simulator,
+                    Some(WALLET),
+                    |_mint| Some(stale_price.clone()),
+                    None,
+                    &ExecutionPolicy::default(),
+                    Utc::now().timestamp(),
+                    &stale_lease,
+                );
+            assert_eq!(stale_outcomes.len(), 1);
+            assert_eq!(stale_outcomes[0]["status"], "LEASE_UNAVAILABLE");
+            assert!(restarted_simulator.fills().is_empty());
+            assert_eq!(restarted_simulator.orders()[&order_id].status, "CREATED");
+            assert_eq!(
+                restarted_simulator.reserved_balance("USD"),
+                BigDecimal::from_str("5").unwrap()
+            );
+            assert_eq!(
+                restarted_simulator.balances()["USD"],
+                BigDecimal::from_str("100").unwrap()
+            );
+        }
+
+        // A restarted simulator instance opens the same disposable ledger with the successor lease.
+        // It may execute the still-pending order once; a second reopen must not duplicate it.
+        let recovery_lease = engen_engine::paper_simulator::PaperCommitLease::new(
+            &lease_store,
+            &lease_scope,
+            "recovery-e2e-owner",
+        )
+        .expect("create successor commit lease");
+        let recovery_price_time = Utc::now().to_rfc3339();
+        let recovery_price = engen_engine::pnl::MarketPrice::new(
+            "MINT_A",
+            "1",
+            "USD",
+            "mock-restart-market-data",
+            recovery_price_time.clone(),
+            Some("25000"),
+            Some("mock-liquidity".to_string()),
+            Some(recovery_price_time),
+        )
+        .expect("construct recovery market snapshot");
+        {
+            let mut recovered_simulator = PaperSimulator::open(&database, &BTreeMap::new())
+                .expect("reopen ledger for successor execution");
+            let recovered_outcomes =
+                engen_engine::paper_copy_runner::execute_pending_paper_orders_with_at_and_policy_and_commit_lease(
+                    &mut recovered_simulator,
+                    Some(WALLET),
+                    |_mint| Some(recovery_price.clone()),
+                    None,
+                    &ExecutionPolicy::default(),
+                    Utc::now().timestamp(),
+                    &recovery_lease,
+                );
+            assert_eq!(recovered_outcomes.len(), 1);
+            assert_eq!(recovered_outcomes[0]["status"], "FILLED");
+            assert_eq!(recovered_simulator.orders()[&order_id].status, "FILLED");
+            assert_eq!(recovered_simulator.fills().len(), 1);
+            assert_eq!(
+                recovered_simulator.reserved_balance("USD"),
+                BigDecimal::from_str("0").unwrap()
+            );
+        }
+
+        let persisted_after_restart = PaperSimulator::open(&database, &BTreeMap::new())
+            .expect("verify fill after a second ledger reopen");
+        assert_eq!(persisted_after_restart.fills().len(), 1);
+        assert_eq!(persisted_after_restart.orders()[&order_id].status, "FILLED");
+        assert_eq!(
+            persisted_after_restart.reserved_balance("USD"),
+            BigDecimal::from_str("0").unwrap()
+        );
+        assert_eq!(
+            persisted_after_restart.available_balance("USD"),
+            persisted_after_restart.balances()["USD"]
+        );
+        let retry_outcomes =
+            engen_engine::paper_copy_runner::execute_pending_paper_orders_with_at_and_policy_and_commit_lease(
+                &mut PaperSimulator::open(&database, &BTreeMap::new())
+                    .expect("reopen ledger for idempotent retry"),
+                Some(WALLET),
+                |_mint| Some(recovery_price.clone()),
+                None,
+                &ExecutionPolicy::default(),
+                Utc::now().timestamp(),
+                &recovery_lease,
+            );
+        assert!(retry_outcomes.is_empty());
+        assert_eq!(
+            PaperSimulator::open(&database, &BTreeMap::new())
+                .expect("final disposable ledger reopen")
+                .fills()
+                .len(),
+            1
+        );
+        let evidence_after_fill = SignatureStore::open(&database)
+            .expect("reopen source evidence after fill")
+            .get_transaction_record(WALLET, SIGNATURE)
+            .unwrap()
+            .expect("source transaction evidence remains retained");
+        assert_eq!(evidence_after_fill.status, "processed");
+        assert_eq!(
+            evidence_after_fill.raw_transaction,
+            Some(transaction.clone())
+        );
 
         server
             .join()

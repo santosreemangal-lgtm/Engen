@@ -549,7 +549,9 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 - Verified parent stack: PR #68 (`test/rust-paper-queue-mock-rpc-e2e-run11-20261201`, open, Draft, unmerged).
 - Base SHA: `08b1d2140ca518a13f306a1588dbb4a350ba95a8`.
 - Feature branch: `test/rust-paper-fill-lease-restart-e2e-20261202`.
-- Code commit: `045ade0afa31965a1dbf264520d238443d04d183`.
+- Initial code commit: `045ade0afa31965a1dbf264520d238443d04d183`.
+- Follow-up code/format clarification commit: `f72a923e773e1c529e812f416953f6a381b696e9`.
+- Latest documentation head before CI result: `39c92224bf6fbb2de9cb4748b6cd0d941815f439`.
 - Status: IMPLEMENTED; exact-head Actions NOT YET RUN; local Cargo commands NOT TESTED.
 
 ### Acceptance item

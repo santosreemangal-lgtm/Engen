@@ -943,7 +943,6 @@ mod tests {
         assert_eq!(evidence.raw_transaction, Some(transaction));
         assert_eq!(evidence.status, "processed");
 
-
         // Simulate a crashed worker whose lease expires and is reclaimed by a successor.
         // The old commit token must not fill the persisted order after ownership changes.
         let order_id = order.order_id.clone();
@@ -1023,7 +1022,7 @@ mod tests {
             );
         }
 
-        // A fresh process opens the same disposable ledger with the successor lease.
+        // A restarted simulator instance opens the same disposable ledger with the successor lease.
         // It may execute the still-pending order once; a second reopen must not duplicate it.
         let recovery_lease = engen_engine::paper_simulator::PaperCommitLease::new(
             &lease_store,

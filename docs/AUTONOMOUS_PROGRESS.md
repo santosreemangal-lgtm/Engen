@@ -554,7 +554,7 @@ After exact-head CI passes, extend fault/restart E2E coverage around lease loss 
 
 ### Acceptance item
 
-The existing mock-RPC application E2E proved profile/wallet → durable monitor lease → read-only scan → Fresh-only order queue → bounded worker shutdown. Existing component tests separately covered lease reclaim and lease-aware fill execution. The missing combined proof was that a queued persistent order remains unfilled when its monitor lease is lost, then can be recovered and filled exactly once after reopening the same disposable database with the successor owner.
+The existing mock-RPC application E2E proved profile/wallet → durable monitor lease → read-only scan → Fresh-only order queue → bounded worker shutdown. Existing component tests separately covered lease reclaim and lease-aware fill execution. The missing combined proof was that a queued persistent order remains unfilled when its monitor lease is lost, then can be recovered and filled exactly once after reopening the same disposable database with the successor owner. This is a restart-style store/simulator reopen within one test process; a whole-OS-process crash/restart E2E remains a separate acceptance item.
 
 ### Change
 
@@ -565,7 +565,7 @@ Extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_
 3. Expire that lease in the disposable SQLite fixture and atomically reclaim it as a successor owner.
 4. Reopen the paper ledger and attempt execution with the stale owner token and a fresh, synthetic USD/liquidity snapshot.
 5. Assert the runner reports `LEASE_UNAVAILABLE`, leaves the order `CREATED`, preserves the $5 USD reservation and $100 balance, and commits no fill.
-6. Reopen the ledger with the successor owner's lease and the same synthetic market-data contract; assert exactly one fill and a `FILLED` order.
+6. Reopen a new simulator instance with the successor owner's lease and the same synthetic market-data contract; assert exactly one fill and a `FILLED` order.
 7. Reopen again and retry; assert no second fill is created, the reservation remains zero, and the source transaction's processed status/raw evidence remain retained.
 
 ### Files changed
@@ -588,7 +588,7 @@ Extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_
 - The new fault injection changes only the test's disposable `monitor_leases` row; it does not access user data.
 - No orders, fills, reservations, source evidence or audit rows are deleted or pruned. The test asserts evidence survives.
 - No new dependency, live trading, signing, key handling, transaction broadcast, merge, deployment or cutover.
-- This verifies one profile/wallet BUY-fill recovery scenario only. SELL proportionality/full-close, broader market-data failure recovery, continuous runtime orchestration, HTTP/API parity, full Python/Rust differential parity and the under-100-ms receipt-to-ledger benchmark remain open.
+- This verifies one profile/wallet BUY-fill recovery scenario with store/simulator reopen in the same test process. A separate OS-process crash/restart test, SELL proportionality/full-close, broader market-data failure recovery, continuous runtime orchestration, HTTP/API parity, full Python/Rust differential parity and the under-100-ms receipt-to-ledger benchmark remain open.
 - PR #48 remains Draft/unmerged; this feature branch remains a child of the verified PR #68 stack, which itself descends from PR #61 directly based on the canonical PR #48 head.
 
 ### Next task

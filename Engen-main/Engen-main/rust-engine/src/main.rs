@@ -940,7 +940,7 @@ mod tests {
             .get_transaction_record(WALLET, SIGNATURE)
             .unwrap()
             .expect("persisted source transaction evidence");
-        assert_eq!(evidence.raw_transaction, Some(transaction));
+        assert_eq!(evidence.raw_transaction, Some(transaction.clone()));
         assert_eq!(evidence.status, "processed");
 
         // Simulate a crashed worker whose lease expires and is reclaimed by a successor.

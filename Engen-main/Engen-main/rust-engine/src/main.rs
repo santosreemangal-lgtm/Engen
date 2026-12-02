@@ -995,9 +995,8 @@ mod tests {
         )
         .expect("construct fresh disposable market snapshot");
         {
-            let mut restarted_simulator =
-                PaperSimulator::open(&database, &BTreeMap::new())
-                    .expect("reopen ledger before stale-owner attempt");
+            let mut restarted_simulator = PaperSimulator::open(&database, &BTreeMap::new())
+                .expect("reopen ledger before stale-owner attempt");
             let stale_outcomes =
                 engen_engine::paper_copy_runner::execute_pending_paper_orders_with_at_and_policy_and_commit_lease(
                     &mut restarted_simulator,
@@ -1043,9 +1042,8 @@ mod tests {
         )
         .expect("construct recovery market snapshot");
         {
-            let mut recovered_simulator =
-                PaperSimulator::open(&database, &BTreeMap::new())
-                    .expect("reopen ledger for successor execution");
+            let mut recovered_simulator = PaperSimulator::open(&database, &BTreeMap::new())
+                .expect("reopen ledger for successor execution");
             let recovered_outcomes =
                 engen_engine::paper_copy_runner::execute_pending_paper_orders_with_at_and_policy_and_commit_lease(
                     &mut recovered_simulator,
@@ -1066,9 +1064,8 @@ mod tests {
             );
         }
 
-        let persisted_after_restart =
-            PaperSimulator::open(&database, &BTreeMap::new())
-                .expect("verify fill after a second ledger reopen");
+        let persisted_after_restart = PaperSimulator::open(&database, &BTreeMap::new())
+            .expect("verify fill after a second ledger reopen");
         assert_eq!(persisted_after_restart.fills().len(), 1);
         assert_eq!(persisted_after_restart.orders()[&order_id].status, "FILLED");
         assert_eq!(
@@ -1104,7 +1101,10 @@ mod tests {
             .unwrap()
             .expect("source transaction evidence remains retained");
         assert_eq!(evidence_after_fill.status, "processed");
-        assert_eq!(evidence_after_fill.raw_transaction, Some(transaction.clone()));
+        assert_eq!(
+            evidence_after_fill.raw_transaction,
+            Some(transaction.clone())
+        );
 
         server
             .join()

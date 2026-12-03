@@ -626,3 +626,57 @@ Extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_
 ### Next task
 
 Run exact-head Actions for this branch. If green, continue with a separate offline/mock-RPC E2E for proportional SELL and full-position close across restart, including no-oversell and idempotent fill assertions. Do not claim continuous-runtime or full migration acceptance from these bounded tests.
+
+
+## 2026-12-03 — Proportional SELL and full-position close across ledger reopen
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Canonical migration PR #48 remains open, Draft and unmerged; current canonical head at inspection: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Parent PR #69 was open, Draft and unmerged; inspected head: `15686203454bc0db48dfe8b3935d11d4b501a6e8`.
+- Base branch: `test/rust-paper-fill-lease-restart-e2e-20261202`.
+- Base SHA: `15686203454bc0db48dfe8b3935d11d4b501a6e8`.
+- Feature branch: `test/rust-proportional-sell-restart-e2e-20261203`.
+- Code commit: `d962cde398b82a35b611d6e1e164e8cef9ad7a50`.
+- Status at commit: IMPLEMENTED; exact-head CI pending; local Cargo commands NOT TESTED.
+
+### Acceptance item
+
+PR #69 verifies lease-loss fencing and a single BUY fill across simulator/store reopen. Existing paper-copy-runner unit tests separately cover proportional source SELL sizing, sequential source-slot ordering, and idempotency. Add an application-level persisted-ledger E2E that links the previously verified BUY position to multiple chronological source SELLs, including a final full close and retry after reopening.
+
+### Change
+
+Extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_end` after the successor lease successfully recovers the original BUY:
+
+1. Reopen the same disposable SQLite ledger with the successor monitor lease.
+2. Queue two synthetic Fresh-eligible SELL signals: a 50% reduction of the source position, followed by a 100% sale of the remaining source position.
+3. Assert the stored source sell fractions are `0.5` and `1`, and both orders are SELL.
+4. Execute both pending SELL orders through the existing lease-aware paper-copy runner using a fresh synthetic USD/liquidity snapshot.
+5. Assert both SELLs fill, the two SELL quantities sum exactly to the original persisted BUY fill quantity, and the token balance and token reservation both reach zero.
+6. Reopen the ledger again, assert all three fills (BUY + two SELLs) persist, retry execution, and assert no extra market-price lookup or duplicate fill occurs.
+
+The test uses synthetic source transaction results, synthetic market data, and the existing disposable temporary SQLite database. No live RPC or market-data endpoint is contacted by the added SELL assertions.
+
+### Files changed
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Extend the existing mock-RPC/lease recovery E2E with proportional SELL, full close, exact quantity conservation, persistence and retry assertions.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record this run, base/code/document heads, CI state and remaining gaps.
+
+### Verification
+
+- Before this change, PR #69 exact-head workflow Run #716 (`46805260263`) completed SUCCESS on head `15686203454bc0db48dfe8b3935d11d4b501a6e8`. Job `rust` passed formatting, Rust unit/integration tests, read-only RPC smoke, Python Phase 2/8 reference tests, dashboard syntax and Clippy.
+- The new proportional SELL/full-close E2E is a new code change and is NOT VERIFIED until the configured GitHub Actions workflow passes on this feature branch's final head.
+- Local `cargo fmt`, `cargo test`, and `cargo clippy`: NOT TESTED; this run used GitHub-only repository operations.
+
+### Risks and remaining gaps
+
+- The SELL fixtures are synthetic and exercise the existing queue/fill contract, not actual Solana SELL transaction parsing or a live market-data provider.
+- This extends same-process test orchestration with persistent SQLite reopen; a whole OS-process crash/restart test remains separate.
+- This does not establish continuous monitoring, capped History scheduler, 429 retry integration, full Python/Rust differential parity, complete Dashboard/API production parity, or the under-100-ms source-receipt-to-ledger-commit benchmark.
+- No real user database was accessed or modified. No order/fill/source/audit evidence was deleted or pruned. No dependency, live trading, signing, key handling, broadcast, merge, deployment or cutover was introduced.
+- Keep this PR Draft and unmerged; PR #48 remains the sole canonical migration review.
+
+### Next task
+
+If exact-head CI passes, add a true child-process crash/restart acceptance test using only a disposable fixture database. Then cover stale/missing price recovery and verify source-trade evidence remains durable through process termination and restart. Keep all runtime acceptance claims bounded to the tests actually passing.

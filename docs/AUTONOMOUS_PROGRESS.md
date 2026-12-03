@@ -680,3 +680,11 @@ The test uses synthetic source transaction results, synthetic market data, and t
 ### Next task
 
 If exact-head CI passes, add a true child-process crash/restart acceptance test using only a disposable fixture database. Then cover stale/missing price recovery and verify source-trade evidence remains durable through process termination and restart. Keep all runtime acceptance claims bounded to the tests actually passing.
+
+
+### CI follow-up
+
+- Initial PR #70 Actions Run #717 (`47029121510`) failed at `cargo fmt --all -- --check` before Rust tests or later workflow steps ran. The job log identified only rustfmt layout differences in the new E2E block (line wrapping and one extra blank line); no compile or behavioral test result was produced.
+- Applied the exact rustfmt layout changes only in commit `25a3832dd1d671a1b6edd9d2f80541040f2e5935`. No logic, expected quantities, test assertions or production behavior were changed.
+- Follow-up PR #70 Actions Run #718 (`47029209392`) started on code head `25a3832dd1d671a1b6edd9d2f80541040f2e5935`; at the time of this progress update it remained IN_PROGRESS. The new SELL/full-close assertions remain NOT VERIFIED until all workflow checks complete successfully on the final code head.
+- The latest progress-document-only commit will also require exact-head CI; do not infer its result from Run #718.

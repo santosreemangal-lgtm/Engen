@@ -1106,7 +1106,6 @@ mod tests {
             Some(transaction.clone())
         );
 
-
         // Copy two chronological source SELLs: first 50% of the source position,
         // then the remaining 100%. The second reservation must use the paper
         // quantity left after the first reservation, not the original position.
@@ -1154,8 +1153,14 @@ mod tests {
         let close_order_id = sell_orders[1]["order_id"].as_str().unwrap().to_string();
         assert_eq!(sell_orders[0]["side"], "SELL");
         assert_eq!(sell_orders[1]["side"], "SELL");
-        assert_eq!(sell_simulator.orders()[&partial_order_id].details["source_sell_fraction"], "0.5");
-        assert_eq!(sell_simulator.orders()[&close_order_id].details["source_sell_fraction"], "1");
+        assert_eq!(
+            sell_simulator.orders()[&partial_order_id].details["source_sell_fraction"],
+            "0.5"
+        );
+        assert_eq!(
+            sell_simulator.orders()[&close_order_id].details["source_sell_fraction"],
+            "1"
+        );
 
         let sell_price_time = Utc::now().to_rfc3339();
         let sell_price = engen_engine::pnl::MarketPrice::new(
@@ -1180,17 +1185,24 @@ mod tests {
                 &recovery_lease,
             );
         assert_eq!(sell_outcomes.len(), 2);
-        assert!(sell_outcomes.iter().all(|outcome| outcome["status"] == "FILLED"));
+        assert!(sell_outcomes
+            .iter()
+            .all(|outcome| outcome["status"] == "FILLED"));
         assert_eq!(sell_simulator.fills().len(), 3);
         assert_eq!(sell_simulator.orders()[&partial_order_id].status, "FILLED");
         assert_eq!(sell_simulator.orders()[&close_order_id].status, "FILLED");
         let buy_quantity = BigDecimal::from_str(&sell_simulator.fills()[0].quantity).unwrap();
-        let first_sell_quantity = BigDecimal::from_str(&sell_simulator.fills()[1].quantity).unwrap();
-        let final_sell_quantity = BigDecimal::from_str(&sell_simulator.fills()[2].quantity).unwrap();
+        let first_sell_quantity =
+            BigDecimal::from_str(&sell_simulator.fills()[1].quantity).unwrap();
+        let final_sell_quantity =
+            BigDecimal::from_str(&sell_simulator.fills()[2].quantity).unwrap();
         assert_eq!(first_sell_quantity, final_sell_quantity);
         assert_eq!(first_sell_quantity + final_sell_quantity, buy_quantity);
         assert_eq!(sell_simulator.balances()["MINT_A"], BigDecimal::from(0));
-        assert_eq!(sell_simulator.reserved_balance("MINT_A"), BigDecimal::from(0));
+        assert_eq!(
+            sell_simulator.reserved_balance("MINT_A"),
+            BigDecimal::from(0)
+        );
         assert!(sell_simulator.balances()["USD"] > BigDecimal::from(100));
 
         // A separate ledger reopen must preserve the two SELL fills and make

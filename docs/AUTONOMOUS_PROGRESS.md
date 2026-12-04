@@ -688,3 +688,18 @@ If exact-head CI passes, add a true child-process crash/restart acceptance test 
 - Applied the exact rustfmt layout changes only in commit `25a3832dd1d671a1b6edd9d2f80541040f2e5935`. No logic, expected quantities, test assertions or production behavior were changed.
 - Follow-up PR #70 Actions Run #718 (`47029209392`) started on code head `25a3832dd1d671a1b6edd9d2f80541040f2e5935`; at the time of this progress update it remained IN_PROGRESS. The new SELL/full-close assertions remain NOT VERIFIED until all workflow checks complete successfully on the final code head.
 - The latest progress-document-only commit will also require exact-head CI; do not infer its result from Run #718.
+
+
+## 2026-12-04 — PR #70 Clippy correction
+
+- Inspected repository default branch `main` at `ba501c43260cd7569714b58f84eb0bf11967f444`; canonical PR #48 remains open, Draft and unmerged at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`. PR #70 remains open and Draft.
+- PR #70 head before correction: `1c8348efcf581460400445eb8d91e63ef6aaca67`.
+- Exact-head Actions Run #719 (`47029276941`) completed FAILURE. Rust formatting, all Rust unit/integration tests, public read-only RPC smoke, Python Phase 2, Python Phase 8 (38 tests), and dashboard syntax passed. Clippy failed at `src/main.rs:1206` with `clippy::cmp-owned` on `BigDecimal::from(100)` in a comparison.
+- Corrected only the test assertion to compare the BigDecimal value with integer literal `100`; no assertion was removed or weakened. Commit: `29e93a616205eadae51562e4441e78e80b62f882`.
+- Exact-head CI for this correction is pending; do not claim PR #70 verified until a successful run for the new head completes.
+- Files changed in this run: `Engen-main/Engen-main/rust-engine/src/main.rs` (one Clippy correction), this progress document.
+- Local Cargo commands NOT TESTED; GitHub Actions only. All test data remains synthetic/disposable; no real user DB accessed. No dependency, live trading, signing, key handling, broadcast, merge, deployment or cutover.
+
+### Next task
+
+Verify the corrected PR #70 head with GitHub Actions. If green, proceed to a true child-process crash/restart acceptance test using a disposable SQLite database; retain PR #70 as Draft/unmerged.

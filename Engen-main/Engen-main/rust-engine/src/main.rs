@@ -1203,7 +1203,7 @@ mod tests {
             sell_simulator.reserved_balance("MINT_A"),
             BigDecimal::from(0)
         );
-        assert!(sell_simulator.balances()["USD"] > BigDecimal::from(100));
+        assert!(sell_simulator.balances()["USD"] > 100);
 
         // A separate ledger reopen must preserve the two SELL fills and make
         // retries inert; no token balance can be sold a second time.

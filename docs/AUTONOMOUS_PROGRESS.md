@@ -703,3 +703,19 @@ If exact-head CI passes, add a true child-process crash/restart acceptance test 
 ### Next task
 
 Verify the corrected PR #70 head with GitHub Actions. If green, proceed to a true child-process crash/restart acceptance test using a disposable SQLite database; retain PR #70 as Draft/unmerged.
+
+
+## 2026-12-05 — Exact-head verification of proportional SELL E2E
+
+- Re-inspected repository metadata: default branch `main` at `ba501c43260cd7569714b58f84eb0bf11967f444`; canonical PR #48 remains open, Draft and unmerged at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #70 remains open, Draft and unmerged. Feature branch: `test/rust-proportional-sell-restart-e2e-20261203`.
+- Exact feature head: `303d2959f20230c488eacda537851f0fe33669e2`.
+- GitHub Actions Rust Engine Checks Run #721 (`47257288619`) completed SUCCESS on that exact head; job `rust` conclusion: SUCCESS.
+- This supersedes the earlier pending status recorded for PR #70. Runs #717 and #719 failed; #718 and #720 were cancelled. Run #721 is the authoritative successful exact-head result.
+- The passing E2E covers lease-loss fencing, successor-owner BUY recovery, proportional 50% SELL followed by sale of the remaining position, exact quantity conservation, zero final token balance/reservation, SQLite ledger reopen and duplicate-fill retry prevention. All test DB and market snapshots are disposable/synthetic.
+- No local Cargo commands were run. No production database, secrets, live execution, signing, broadcasting, merge or deployment was used.
+- Important limitation: this is same-process store/simulator reopen, not an actual OS-process termination and fresh-process restart. Do not label whole-process restart VERIFIED.
+
+### Next acceptance item
+
+Add a separate process-level crash/restart test using a disposable SQLite database and offline/mock inputs. The test must start a child process to create durable pending state, terminate it, launch a fresh child process against the same temporary database, and verify lease fencing/reclaim, source evidence retention, pending-order recovery and idempotent paper fills. Inspect existing test harness and CLI contracts before implementation; do not touch production data. Keep PR #70 Draft/unmerged and stack any follow-up beneath the canonical PR #48 chain.

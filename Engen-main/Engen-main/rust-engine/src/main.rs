@@ -1106,6 +1106,125 @@ mod tests {
             Some(transaction.clone())
         );
 
+        // Copy two chronological source SELLs: first 50% of the source position,
+        // then the remaining 100%. The second reservation must use the paper
+        // quantity left after the first reservation, not the original position.
+        let sell_now = Utc::now().timestamp();
+        let partial_sell = json!({
+            "signature":"2222222222222222222222222222222222222222222222222222222222222222",
+            "signature_observation":{"confirmation_status":"finalized","slot":104,"block_time":sell_now},
+            "status":"success",
+            "metadata_complete":true,
+            "signers":[WALLET],
+            "trade_signal":{"classification":"SELL_CANDIDATE","asset_mints":["MINT_A"],"quote_mints":[USDC]},
+            "token_balance_changes":[
+                {"owner":WALLET,"mint":"MINT_A","decimals":6,"delta_amount":"-50000000","pre_amount":"100000000","post_amount":"50000000"},
+                {"owner":WALLET,"mint":USDC,"decimals":6,"delta_amount":"5000000","pre_amount":"0","post_amount":"5000000"}
+            ]
+        });
+        let full_close_sell = json!({
+            "signature":"3333333333333333333333333333333333333333333333333333333333333333",
+            "signature_observation":{"confirmation_status":"finalized","slot":105,"block_time":sell_now},
+            "status":"success",
+            "metadata_complete":true,
+            "signers":[WALLET],
+            "trade_signal":{"classification":"SELL_CANDIDATE","asset_mints":["MINT_A"],"quote_mints":[USDC]},
+            "token_balance_changes":[
+                {"owner":WALLET,"mint":"MINT_A","decimals":6,"delta_amount":"-50000000","pre_amount":"50000000","post_amount":"0"},
+                {"owner":WALLET,"mint":USDC,"decimals":6,"delta_amount":"5000000","pre_amount":"5000000","post_amount":"10000000"}
+            ]
+        });
+        let mut sell_simulator = PaperSimulator::open(&database, &BTreeMap::new())
+            .expect("reopen paper ledger before proportional SELL queue");
+        let sell_orders = queue_paper_orders_at_with_policy_and_commit_lease(
+            WALLET,
+            &[partial_sell, full_close_sell],
+            &mut sell_simulator,
+            AllowedSides::Sell,
+            &CopySettings::default(),
+            None,
+            &ExecutionPolicy::default(),
+            sell_now,
+            &recovery_lease,
+        )
+        .expect("queue proportional and full-close paper SELLs");
+        assert_eq!(sell_orders.len(), 2);
+        let partial_order_id = sell_orders[0]["order_id"].as_str().unwrap().to_string();
+        let close_order_id = sell_orders[1]["order_id"].as_str().unwrap().to_string();
+        assert_eq!(sell_orders[0]["side"], "SELL");
+        assert_eq!(sell_orders[1]["side"], "SELL");
+        assert_eq!(
+            sell_simulator.orders()[&partial_order_id].details["source_sell_fraction"],
+            "0.5"
+        );
+        assert_eq!(
+            sell_simulator.orders()[&close_order_id].details["source_sell_fraction"],
+            "1"
+        );
+
+        let sell_price_time = Utc::now().to_rfc3339();
+        let sell_price = engen_engine::pnl::MarketPrice::new(
+            "MINT_A",
+            "2",
+            "USD",
+            "mock-proportional-sell-market-data",
+            sell_price_time.clone(),
+            Some("25000"),
+            Some("mock-liquidity".to_string()),
+            Some(sell_price_time),
+        )
+        .expect("construct fresh synthetic SELL price");
+        let sell_outcomes =
+            engen_engine::paper_copy_runner::execute_pending_paper_orders_with_at_and_policy_and_commit_lease(
+                &mut sell_simulator,
+                Some(WALLET),
+                |_mint| Some(sell_price.clone()),
+                None,
+                &ExecutionPolicy::default(),
+                Utc::now().timestamp(),
+                &recovery_lease,
+            );
+        assert_eq!(sell_outcomes.len(), 2);
+        assert!(sell_outcomes
+            .iter()
+            .all(|outcome| outcome["status"] == "FILLED"));
+        assert_eq!(sell_simulator.fills().len(), 3);
+        assert_eq!(sell_simulator.orders()[&partial_order_id].status, "FILLED");
+        assert_eq!(sell_simulator.orders()[&close_order_id].status, "FILLED");
+        let buy_quantity = BigDecimal::from_str(&sell_simulator.fills()[0].quantity).unwrap();
+        let first_sell_quantity =
+            BigDecimal::from_str(&sell_simulator.fills()[1].quantity).unwrap();
+        let final_sell_quantity =
+            BigDecimal::from_str(&sell_simulator.fills()[2].quantity).unwrap();
+        assert_eq!(first_sell_quantity, final_sell_quantity);
+        assert_eq!(first_sell_quantity + final_sell_quantity, buy_quantity);
+        assert_eq!(sell_simulator.balances()["MINT_A"], BigDecimal::from(0));
+        assert_eq!(
+            sell_simulator.reserved_balance("MINT_A"),
+            BigDecimal::from(0)
+        );
+        assert!(sell_simulator.balances()["USD"] > 100);
+
+        // A separate ledger reopen must preserve the two SELL fills and make
+        // retries inert; no token balance can be sold a second time.
+        let mut final_sell_reopen = PaperSimulator::open(&database, &BTreeMap::new())
+            .expect("reopen ledger after full-position close");
+        assert_eq!(final_sell_reopen.fills().len(), 3);
+        assert_eq!(final_sell_reopen.balances()["MINT_A"], BigDecimal::from(0));
+        let duplicate_sell_retry =
+            engen_engine::paper_copy_runner::execute_pending_paper_orders_with_at_and_policy_and_commit_lease(
+                &mut final_sell_reopen,
+                Some(WALLET),
+                |_mint| panic!("filled SELL orders must not request market data again"),
+                None,
+                &ExecutionPolicy::default(),
+                Utc::now().timestamp(),
+                &recovery_lease,
+            );
+        assert!(duplicate_sell_retry.is_empty());
+        assert_eq!(final_sell_reopen.fills().len(), 3);
+        assert_eq!(final_sell_reopen.balances()["MINT_A"], BigDecimal::from(0));
+
         server
             .join()
             .expect("mock RPC served the bounded scan sequence");

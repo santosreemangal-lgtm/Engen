@@ -626,3 +626,124 @@ Extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_
 ### Next task
 
 Run exact-head Actions for this branch. If green, continue with a separate offline/mock-RPC E2E for proportional SELL and full-position close across restart, including no-oversell and idempotent fill assertions. Do not claim continuous-runtime or full migration acceptance from these bounded tests.
+
+
+## 2026-12-03 — Proportional SELL and full-position close across ledger reopen
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Canonical migration PR #48 remains open, Draft and unmerged; current canonical head at inspection: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Parent PR #69 was open, Draft and unmerged; inspected head: `15686203454bc0db48dfe8b3935d11d4b501a6e8`.
+- Base branch: `test/rust-paper-fill-lease-restart-e2e-20261202`.
+- Base SHA: `15686203454bc0db48dfe8b3935d11d4b501a6e8`.
+- Feature branch: `test/rust-proportional-sell-restart-e2e-20261203`.
+- Code commit: `d962cde398b82a35b611d6e1e164e8cef9ad7a50`.
+- Status at commit: IMPLEMENTED; exact-head CI pending; local Cargo commands NOT TESTED.
+
+### Acceptance item
+
+PR #69 verifies lease-loss fencing and a single BUY fill across simulator/store reopen. Existing paper-copy-runner unit tests separately cover proportional source SELL sizing, sequential source-slot ordering, and idempotency. Add an application-level persisted-ledger E2E that links the previously verified BUY position to multiple chronological source SELLs, including a final full close and retry after reopening.
+
+### Change
+
+Extended `mock_rpc_runs_profile_monitor_fresh_queue_and_bounded_shutdown_end_to_end` after the successor lease successfully recovers the original BUY:
+
+1. Reopen the same disposable SQLite ledger with the successor monitor lease.
+2. Queue two synthetic Fresh-eligible SELL signals: a 50% reduction of the source position, followed by a 100% sale of the remaining source position.
+3. Assert the stored source sell fractions are `0.5` and `1`, and both orders are SELL.
+4. Execute both pending SELL orders through the existing lease-aware paper-copy runner using a fresh synthetic USD/liquidity snapshot.
+5. Assert both SELLs fill, the two SELL quantities sum exactly to the original persisted BUY fill quantity, and the token balance and token reservation both reach zero.
+6. Reopen the ledger again, assert all three fills (BUY + two SELLs) persist, retry execution, and assert no extra market-price lookup or duplicate fill occurs.
+
+The test uses synthetic source transaction results, synthetic market data, and the existing disposable temporary SQLite database. No live RPC or market-data endpoint is contacted by the added SELL assertions.
+
+### Files changed
+
+- `Engen-main/Engen-main/rust-engine/src/main.rs`
+  - Extend the existing mock-RPC/lease recovery E2E with proportional SELL, full close, exact quantity conservation, persistence and retry assertions.
+- `docs/AUTONOMOUS_PROGRESS.md`
+  - Record this run, base/code/document heads, CI state and remaining gaps.
+
+### Verification
+
+- Before this change, PR #69 exact-head workflow Run #716 (`46805260263`) completed SUCCESS on head `15686203454bc0db48dfe8b3935d11d4b501a6e8`. Job `rust` passed formatting, Rust unit/integration tests, read-only RPC smoke, Python Phase 2/8 reference tests, dashboard syntax and Clippy.
+- The new proportional SELL/full-close E2E is a new code change and is NOT VERIFIED until the configured GitHub Actions workflow passes on this feature branch's final head.
+- Local `cargo fmt`, `cargo test`, and `cargo clippy`: NOT TESTED; this run used GitHub-only repository operations.
+
+### Risks and remaining gaps
+
+- The SELL fixtures are synthetic and exercise the existing queue/fill contract, not actual Solana SELL transaction parsing or a live market-data provider.
+- This extends same-process test orchestration with persistent SQLite reopen; a whole OS-process crash/restart test remains separate.
+- This does not establish continuous monitoring, capped History scheduler, 429 retry integration, full Python/Rust differential parity, complete Dashboard/API production parity, or the under-100-ms source-receipt-to-ledger-commit benchmark.
+- No real user database was accessed or modified. No order/fill/source/audit evidence was deleted or pruned. No dependency, live trading, signing, key handling, broadcast, merge, deployment or cutover was introduced.
+- Keep this PR Draft and unmerged; PR #48 remains the sole canonical migration review.
+
+### Next task
+
+If exact-head CI passes, add a true child-process crash/restart acceptance test using only a disposable fixture database. Then cover stale/missing price recovery and verify source-trade evidence remains durable through process termination and restart. Keep all runtime acceptance claims bounded to the tests actually passing.
+
+
+### CI follow-up
+
+- Initial PR #70 Actions Run #717 (`47029121510`) failed at `cargo fmt --all -- --check` before Rust tests or later workflow steps ran. The job log identified only rustfmt layout differences in the new E2E block (line wrapping and one extra blank line); no compile or behavioral test result was produced.
+- Applied the exact rustfmt layout changes only in commit `25a3832dd1d671a1b6edd9d2f80541040f2e5935`. No logic, expected quantities, test assertions or production behavior were changed.
+- Follow-up PR #70 Actions Run #718 (`47029209392`) started on code head `25a3832dd1d671a1b6edd9d2f80541040f2e5935`; at the time of this progress update it remained IN_PROGRESS. The new SELL/full-close assertions remain NOT VERIFIED until all workflow checks complete successfully on the final code head.
+- The latest progress-document-only commit will also require exact-head CI; do not infer its result from Run #718.
+
+
+## 2026-12-04 — PR #70 Clippy correction
+
+- Inspected repository default branch `main` at `ba501c43260cd7569714b58f84eb0bf11967f444`; canonical PR #48 remains open, Draft and unmerged at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`. PR #70 remains open and Draft.
+- PR #70 head before correction: `1c8348efcf581460400445eb8d91e63ef6aaca67`.
+- Exact-head Actions Run #719 (`47029276941`) completed FAILURE. Rust formatting, all Rust unit/integration tests, public read-only RPC smoke, Python Phase 2, Python Phase 8 (38 tests), and dashboard syntax passed. Clippy failed at `src/main.rs:1206` with `clippy::cmp-owned` on `BigDecimal::from(100)` in a comparison.
+- Corrected only the test assertion to compare the BigDecimal value with integer literal `100`; no assertion was removed or weakened. Commit: `29e93a616205eadae51562e4441e78e80b62f882`.
+- Exact-head CI for this correction is pending; do not claim PR #70 verified until a successful run for the new head completes.
+- Files changed in this run: `Engen-main/Engen-main/rust-engine/src/main.rs` (one Clippy correction), this progress document.
+- Local Cargo commands NOT TESTED; GitHub Actions only. All test data remains synthetic/disposable; no real user DB accessed. No dependency, live trading, signing, key handling, broadcast, merge, deployment or cutover.
+
+### Next task
+
+Verify the corrected PR #70 head with GitHub Actions. If green, proceed to a true child-process crash/restart acceptance test using a disposable SQLite database; retain PR #70 as Draft/unmerged.
+
+
+## 2026-12-05 — Exact-head verification of proportional SELL E2E
+
+- Re-inspected repository metadata: default branch `main` at `ba501c43260cd7569714b58f84eb0bf11967f444`; canonical PR #48 remains open, Draft and unmerged at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #70 remains open, Draft and unmerged. Feature branch: `test/rust-proportional-sell-restart-e2e-20261203`.
+- Exact feature head: `303d2959f20230c488eacda537851f0fe33669e2`.
+- GitHub Actions Rust Engine Checks Run #721 (`47257288619`) completed SUCCESS on that exact head; job `rust` conclusion: SUCCESS.
+- This supersedes the earlier pending status recorded for PR #70. Runs #717 and #719 failed; #718 and #720 were cancelled. Run #721 is the authoritative successful exact-head result.
+- The passing E2E covers lease-loss fencing, successor-owner BUY recovery, proportional 50% SELL followed by sale of the remaining position, exact quantity conservation, zero final token balance/reservation, SQLite ledger reopen and duplicate-fill retry prevention. All test DB and market snapshots are disposable/synthetic.
+- No local Cargo commands were run. No production database, secrets, live execution, signing, broadcasting, merge or deployment was used.
+- Important limitation: this is same-process store/simulator reopen, not an actual OS-process termination and fresh-process restart. Do not label whole-process restart VERIFIED.
+
+### Next acceptance item
+
+Add a separate process-level crash/restart test using a disposable SQLite database and offline/mock inputs. The test must start a child process to create durable pending state, terminate it, launch a fresh child process against the same temporary database, and verify lease fencing/reclaim, source evidence retention, pending-order recovery and idempotent paper fills. Inspect existing test harness and CLI contracts before implementation; do not touch production data. Keep PR #70 Draft/unmerged and stack any follow-up beneath the canonical PR #48 chain.
+
+
+## 2026-12-07 — Revalidate canonical runtime gaps and reprioritize next acceptance
+
+- Repository metadata rechecked: default branch `main`; repository remains public and writable by the connected GitHub identity.
+- Canonical PR #48 remains open, Draft and unmerged. Canonical branch: `rewrite/rust-backend-20261109`; exact head at inspection: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #70 remains open, Draft and unmerged. Feature branch: `test/rust-proportional-sell-restart-e2e-20261203`; exact head at inspection: `81471a92e26e6966d864d157934af0ade865bd27`.
+- Exact-head GitHub Actions Run #722 (`47471678984`) completed SUCCESS on PR #70 head `81471a92e26e6966d864d157934af0ade865bd27`. The Rust job passed formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2 and Phase 8 references, dashboard/browser syntax and Clippy. Local Cargo commands remain NOT TESTED.
+
+### Current audit evidence and limitation
+
+- Re-read `Engen-main/Engen-main/rust-engine/PHASE1_AUDIT.md` and `PHASE2_SOLANA_TRANSACTION_ENGINE.md` from the canonical branch. Both documents identify their audited source head as `06bceb284d57d29ff5f27d9ffd8c47dd8616ee01` and audit date 2026-11-10; these are historical snapshots, not a current-head re-audit.
+- The canonical PR #48 description still states that the Rust HTTP/API server and production runtime composition are not implemented. The later stacked PRs #67–#70 add a one-shot paper-queue bootstrap and increasingly complete paper-order recovery E2Es, but the one-shot command is not a continuous production lifecycle and does not close the HTTP/API or full runtime-composition gates.
+- PR #70 proves persistent SQLite reopen inside one test process. It does not prove actual OS-process termination and fresh-process recovery.
+- No code change was made in this run: the next code task needs a current-head architecture/API inventory and a precise decision about the runtime lifecycle boundary before adding another isolated E2E. Avoid building a process-restart test around the one-shot bootstrap and mistaking it for production-runtime acceptance.
+
+### Priority correction
+
+1. Re-audit the current canonical head against the 2026-11-10 Phase 1 inventory; update the file-by-file non-Rust runtime inventory and identify what later PRs actually closed.
+2. Implement the smallest missing Rust application-composition boundary on a new feature branch stacked on the canonical PR #48 chain: one explicit, paper-only runtime lifecycle that wires stores, monitor service, Fresh-first/bounded-History scheduling, transaction processing, paper queue/fill service, health/readiness and bounded shutdown. Do not introduce live capabilities or a Python sidecar.
+3. Add the process-boundary crash/restart E2E against that explicit lifecycle using only a disposable SQLite fixture and loopback/mock inputs. Verify lease fencing, pending order recovery, source-evidence retention and exactly-once fills.
+4. Complete Rust HTTP/API/security parity and then the latency benchmark; the under-100-ms target remains NOT TESTED.
+
+### Verification and safety
+
+- Run #722 is the latest verified exact-head result for PR #70; no new workflow was triggered by this documentation review.
+- No user database, production data, secrets, private keys or seed phrases were accessed. No evidence was deleted/pruned. No new dependency, live trading, signing, broadcasting, merge, deployment, cutover, repository setting change or paid service was used.
+- PR #48 and PR #70 remain Draft/unmerged. This record does not approve production runtime use.

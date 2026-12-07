@@ -7,12 +7,27 @@ from pathlib import Path
 
 DEFAULT_DB_PATH = Path("data/signatures.db")
 
+# Maximum number of source-wallet transaction payloads retained per wallet
+# in ``transaction_records``. Older payloads are evicted FIFO (by first
+# insertion). This cap applies ONLY to ``transaction_records``; the
+# ``seen_signatures`` dedup/idempotency set is never evicted, so an evicted
+# payload can never cause an old trade to be re-copied.
+SOURCE_TX_HISTORY_LIMIT = 1000
+
 
 class SignatureStore:
     """Persist wallet signatures and processing status in SQLite."""
 
-    def __init__(self, db_path=DEFAULT_DB_PATH):
+    def __init__(self, db_path=DEFAULT_DB_PATH,
+                 source_history_limit=SOURCE_TX_HISTORY_LIMIT):
+        if (not isinstance(source_history_limit, int)
+                or isinstance(source_history_limit, bool)
+                or source_history_limit < 1):
+            raise ValueError(
+                "source_history_limit must be a positive integer."
+            )
         self.db_path = Path(db_path)
+        self.source_history_limit = source_history_limit
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
 
@@ -86,6 +101,111 @@ class SignatureStore:
                         PRIMARY KEY (wallet_address, signature)
                     )
                 """)
+
+                # Monotonic insertion sequence for transaction_records.
+                # transaction_records has no autoincrement id, so FIFO
+                # eviction needs an explicit ordering column. Existing
+                # rows are backfilled from rowid (insertion order for the
+                # pre-existing table); new rows get seq = counter + 1 from
+                # the meta table. An upsert of an existing row must never
+                # touch its seq: eviction is FIFO by first insertion, not
+                # LRU by last update.
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS signature_store_meta (
+                        key TEXT PRIMARY KEY,
+                        value INTEGER NOT NULL
+                    )
+                """)
+
+                record_columns = {
+                    row[1]
+                    for row in connection.execute(
+                        "PRAGMA table_info(transaction_records)"
+                    ).fetchall()
+                }
+                if "seq" not in record_columns:
+                    connection.execute(
+                        "ALTER TABLE transaction_records "
+                        "ADD COLUMN seq INTEGER"
+                    )
+
+                connection.execute(
+                    "UPDATE transaction_records SET seq = rowid "
+                    "WHERE seq IS NULL"
+                )
+
+                # Seed/raise the counter to at least the highest seq in
+                # use so a reopened (or migrated) database never reuses
+                # a seq value, which would corrupt FIFO order.
+                connection.execute(
+                    """
+                    INSERT INTO signature_store_meta (key, value)
+                    VALUES (
+                        'transaction_record_seq',
+                        COALESCE(
+                            (SELECT MAX(seq) FROM transaction_records), 0
+                        )
+                    )
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = MAX(
+                            signature_store_meta.value, excluded.value
+                        )
+                    """
+                )
+
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                        idx_transaction_records_wallet_seq
+                    ON transaction_records (wallet_address, seq)
+                """)
+
+                # Prune databases that already exceed the cap (e.g. rows
+                # written before this cap existed, or a store reopened
+                # with a lower limit).
+                self._prune_transaction_records(connection)
+
+    def _prune_transaction_records(self, connection, wallet_address=None):
+        """Delete oldest transaction_records rows beyond the per-wallet cap.
+
+        Eviction is by first insertion first out, ordered by
+        ``COALESCE(seq, rowid)`` (then ``rowid`` as tie-breaker). Only
+        ``transaction_records`` payloads are removed; ``seen_signatures``
+        is deliberately untouched so dedup/idempotency survives eviction.
+        Must be called inside the caller's transaction.
+
+        The DELETE is row-based (``rowid NOT IN (SELECT rowid ...)``),
+        not value-based on ``seq``: two rows that happen to share a
+        ``seq`` value (mixed-version data, backfill artefacts) are
+        evicted individually, so duplicates cannot defeat the cap, and
+        rows with ``seq IS NULL`` (e.g. written by an old writer after
+        this store was opened) are evictable by insertion (rowid)
+        order instead of being kept forever by ``NULL NOT IN (...)``
+        evaluating to UNKNOWN.
+        """
+        if wallet_address is not None:
+            wallets = [wallet_address]
+        else:
+            wallets = [
+                row[0]
+                for row in connection.execute(
+                    "SELECT DISTINCT wallet_address FROM transaction_records"
+                ).fetchall()
+            ]
+        for wallet in wallets:
+            connection.execute(
+                """
+                DELETE FROM transaction_records
+                WHERE wallet_address = ?
+                  AND rowid NOT IN (
+                      SELECT rowid
+                      FROM transaction_records
+                      WHERE wallet_address = ?
+                      ORDER BY COALESCE(seq, rowid) DESC, rowid DESC
+                      LIMIT ?
+                  )
+                """,
+                (wallet, wallet, self.source_history_limit),
+            )
 
     @staticmethod
     def _validate_wallet(wallet_address):
@@ -291,16 +411,83 @@ class SignatureStore:
         )
         with closing(self._connect()) as connection:
             with connection:
-                connection.execute(
-                    """INSERT INTO transaction_records
-                       (wallet_address, signature, raw_transaction_json, processing_status)
-                       VALUES (?, ?, ?, ?)
-                       ON CONFLICT(wallet_address, signature) DO UPDATE SET
-                         raw_transaction_json = COALESCE(excluded.raw_transaction_json,
-                                                         transaction_records.raw_transaction_json),
-                         processing_status = excluded.processing_status,
-                         updated_at = CURRENT_TIMESTAMP""",
-                    (wallet_address, signature, raw_json, processing_status),
+                # BEGIN IMMEDIATE takes the write lock BEFORE the
+                # existence check below, so the whole
+                # check-allocate-insert-prune sequence is one atomic
+                # unit: no concurrent writer can slip the same new
+                # (wallet, signature) in between the SELECT and the
+                # INSERT and turn the second writer's insert into an
+                # unhandled sqlite3.IntegrityError. (A deferred
+                # transaction would only take the lock at the first
+                # write, which is exactly the window the race used.)
+                # This is the same pattern _persist_trade uses on the
+                # paper-history cap.
+                connection.execute("BEGIN IMMEDIATE")
+                existing = connection.execute(
+                    """SELECT seq FROM transaction_records
+                       WHERE wallet_address = ? AND signature = ?""",
+                    (wallet_address, signature),
+                ).fetchone()
+                if existing is None:
+                    # New payload: allocate the next monotonic seq from
+                    # the persistent counter. Using a stored counter
+                    # (rather than MAX(seq) + 1) keeps seq values unique
+                    # and increasing even across restarts/evictions.
+                    connection.execute(
+                        """INSERT INTO signature_store_meta (key, value)
+                           VALUES ('transaction_record_seq', 1)
+                           ON CONFLICT(key) DO UPDATE SET
+                             value = signature_store_meta.value + 1"""
+                    )
+                    seq = connection.execute(
+                        """SELECT value FROM signature_store_meta
+                           WHERE key = 'transaction_record_seq'"""
+                    ).fetchone()[0]
+                    # Belt-and-braces on top of BEGIN IMMEDIATE: if a
+                    # writer that does not take the lock first (e.g. an
+                    # old binary) still lands the same row first, the
+                    # ON CONFLICT clause turns this insert into an
+                    # idempotent payload update instead of raising
+                    # IntegrityError. The DO UPDATE deliberately does
+                    # NOT assign seq, so the conflicting row keeps its
+                    # original seq / FIFO position; the seq allocated
+                    # above is simply skipped (a harmless gap — the
+                    # counter only ever moves forward, so no seq value
+                    # is ever handed out twice). For a genuinely new
+                    # row the pre-allocated seq is stored as intended.
+                    connection.execute(
+                        """INSERT INTO transaction_records
+                           (wallet_address, signature, raw_transaction_json,
+                            processing_status, seq)
+                           VALUES (?, ?, ?, ?, ?)
+                           ON CONFLICT(wallet_address, signature)
+                           DO UPDATE SET
+                             raw_transaction_json =
+                                 COALESCE(excluded.raw_transaction_json,
+                                          transaction_records.raw_transaction_json),
+                             processing_status = excluded.processing_status,
+                             updated_at = CURRENT_TIMESTAMP""",
+                        (wallet_address, signature, raw_json,
+                         processing_status, seq),
+                    )
+                else:
+                    # Existing payload: idempotent upsert of the payload
+                    # only. seq is intentionally NOT updated, so a
+                    # re-save does not refresh the row's FIFO position.
+                    connection.execute(
+                        """UPDATE transaction_records
+                           SET raw_transaction_json =
+                                 COALESCE(?, raw_transaction_json),
+                               processing_status = ?,
+                               updated_at = CURRENT_TIMESTAMP
+                           WHERE wallet_address = ? AND signature = ?""",
+                        (raw_json, processing_status,
+                         wallet_address, signature),
+                    )
+                # Evict oldest payloads for this wallet beyond the cap,
+                # in the same transaction as the insert.
+                self._prune_transaction_records(
+                    connection, wallet_address=wallet_address
                 )
         return True
 

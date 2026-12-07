@@ -5,11 +5,150 @@ basis or stale/missing prices produce unavailable P&L, never a fabricated zero.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 
 PORTFOLIO_CURRENCY = "USD"
 COST_BASIS_METHOD = "average_cost"
+
+# --- Exact Decimal arithmetic beyond the default 28-digit context (D3) ---
+# Plain ``+``/``-``/``*`` (and even unary ``-``/``abs``) round to the
+# ambient context precision (28 significant digits by default), so a
+# quantity/price carrying more digits silently drifted: e.g. buying then
+# fully selling 123456789012345678901234567890.123456789 left a residual
+# position instead of exactly zero. The helpers below run each operation
+# in a *local* context whose precision is computed from the operands, so
+# addition/subtraction/multiplication are exact for operands of any
+# realistic size (precision capped at _MAX_EXACT_PRECISION significant
+# digits, far beyond token/price magnitudes, so a crafted extreme
+# exponent such as 1E+1000000 cannot force unbounded digit growth),
+# while results for ordinary magnitudes (<= 28 significant digits) are
+# bit-for-bit the plain-operation results, string form included. The
+# global context is never touched.
+#
+# Division is different: a quotient such as 10/3 has no finite Decimal
+# form, so no precision makes it exact. ``divide_decimal`` therefore
+# rounds at max(28, operand significant digits), capped at
+# _MAX_DIVISION_PRECISION so repeated divisions cannot grow digit counts
+# without bound; callers that carry the residual (average-cost allocation
+# keeps ``cost_basis - allocated``) still reconcile exactly when the
+# position fully closes, because closing allocates the entire remaining
+# basis. Quotients that always terminate (division by a power of ten)
+# use ``exact_decimal_divide_by_power_of_ten`` and stay exact at any size.
+_BASE_PRECISION = 28
+_MAX_DIVISION_PRECISION = 1000
+_MAX_EXACT_PRECISION = 1000
+
+
+def _significant_digits(value):
+    return len(value.as_tuple().digits)
+
+
+def _sum_precision(values):
+    """Precision that makes adding/subtracting ``values`` exact."""
+    highest = None
+    lowest = None
+    for value in values:
+        exponent = value.as_tuple().exponent
+        # adjusted() is the exponent of the most significant digit; for
+        # zero it is the stored exponent, which is what we want here.
+        top = value.adjusted()
+        highest = top if highest is None else max(highest, top)
+        lowest = exponent if lowest is None else min(lowest, exponent)
+    if highest is None:
+        return _BASE_PRECISION
+    # Span of digit places covered, plus room for carries when many
+    # values are summed.
+    return min(_MAX_EXACT_PRECISION,
+               max(_BASE_PRECISION,
+                   highest - lowest + 2 + len(str(len(values)))))
+
+
+def exact_decimal_sum(values):
+    """Sum Decimals exactly, beyond the default 28-digit context."""
+    values = list(values)
+    if not values:
+        return Decimal("0")
+    with localcontext() as context:
+        context.prec = _sum_precision(values)
+        return sum(values, Decimal("0"))
+
+
+def exact_decimal_add(left, right):
+    with localcontext() as context:
+        context.prec = _sum_precision((left, right))
+        return left + right
+
+
+def exact_decimal_subtract(left, right):
+    with localcontext() as context:
+        context.prec = _sum_precision((left, right))
+        return left - right
+
+
+def exact_decimal_multiply(left, right):
+    with localcontext() as context:
+        context.prec = min(
+            _MAX_EXACT_PRECISION,
+            max(_BASE_PRECISION,
+                _significant_digits(left) + _significant_digits(right)))
+        return left * right
+
+
+def exact_decimal_negate(value):
+    """``-value`` without context rounding (unary minus rounds >28 digits).
+
+    Zero keeps the plain-operation form (positive zero, same exponent)
+    rather than copy_negate's negative zero.
+    """
+    if value == 0:
+        return value.copy_abs()
+    return value.copy_negate()
+
+
+def exact_decimal_abs(value):
+    """``abs(value)`` without context rounding."""
+    return value.copy_abs()
+
+
+def divide_decimal(numerator, denominator, *, min_precision=None):
+    """Divide, preserving operand resolution beyond 28 significant digits.
+
+    Exact when the quotient terminates within the computed precision;
+    otherwise rounded there (see the D3 note above). Ordinary operands
+    keep the historical 28-digit result exactly.
+    """
+    precision = max(_BASE_PRECISION, _significant_digits(numerator),
+                    _significant_digits(denominator), min_precision or 0)
+    with localcontext() as context:
+        context.prec = min(precision, _MAX_DIVISION_PRECISION)
+        return numerator / denominator
+
+
+def round_decimal_to_precision(value, precision):
+    """Round ``value`` to ``precision`` significant digits (at least 28).
+
+    For amounts derived from a rounded quotient (e.g. a quantity sized
+    from a target notional): the exact product of that quotient carries
+    spurious digits beyond the quotient's resolution, and rounding the
+    monetary result back to that resolution is what keeps the debit
+    equal to the target instead of target +/- 1e-26 dust.
+    """
+    with localcontext() as context:
+        context.prec = max(_BASE_PRECISION, precision)
+        return +value
+
+
+def exact_decimal_divide_by_power_of_ten(value, exponent):
+    """``value / 10**exponent`` exactly at any operand size.
+
+    The quotient always terminates with the numerator's digits, so a
+    precision of max(28, numerator digits) is exact and reproduces the
+    plain-division string form for ordinary magnitudes.
+    """
+    with localcontext() as context:
+        context.prec = max(_BASE_PRECISION, _significant_digits(value))
+        return value / (Decimal(10) ** exponent)
 
 
 def decimal_value(value, field, *, allow_zero=False):
@@ -104,6 +243,25 @@ class AverageCostLedger:
             "basis_complete": True,
         })
 
+    @staticmethod
+    def _allocated_cost(pos, qty):
+        """Average-cost basis allocated to removing ``qty`` units.
+
+        Removing the whole position allocates the entire remaining basis
+        exactly (no division), so a full exit always reconciles to the
+        cent-digit regardless of operand size or earlier rounding. A
+        partial removal divides at operand resolution (see
+        ``divide_decimal``); any rounding there stays in the residual
+        basis and is settled by the eventual full exit.
+        """
+        if qty == pos["quantity"]:
+            return pos["cost_basis"]
+        return divide_decimal(
+            exact_decimal_multiply(pos["cost_basis"], qty), pos["quantity"],
+            min_precision=max(_significant_digits(pos["cost_basis"]),
+                              _significant_digits(qty),
+                              _significant_digits(pos["quantity"])))
+
     def buy(self, mint, quantity, unit_price, *, fee=0, fee_included=False,
             network_fee=0, timestamp=None):
         qty = decimal_value(quantity, "Quantity")
@@ -112,18 +270,18 @@ class AverageCostLedger:
         network = decimal_value(network_fee, "Network fee", allow_zero=True)
         if not isinstance(fee_included, bool):
             raise ValueError("fee_included must be boolean.")
-        total_cost = qty * price
+        total_cost = exact_decimal_multiply(qty, price)
         if not fee_included:
-            total_cost += fee_value
-        total_cost += network
+            total_cost = exact_decimal_add(total_cost, fee_value)
+        total_cost = exact_decimal_add(total_cost, network)
         pos = self._position(mint)
         if pos["quantity"] > 0 and not pos["basis_complete"]:
             # Once unknown-cost units exist, average cost for the combined
             # fungible position cannot be reconstructed safely.
-            pos["quantity"] += qty
+            pos["quantity"] = exact_decimal_add(pos["quantity"], qty)
         else:
-            pos["quantity"] += qty
-            pos["cost_basis"] += total_cost
+            pos["quantity"] = exact_decimal_add(pos["quantity"], qty)
+            pos["cost_basis"] = exact_decimal_add(pos["cost_basis"], total_cost)
         self.events.append({"type": "BUY", "mint": mint, "quantity": str(qty),
                             "cash_cost": str(total_cost), "currency": self.currency,
                             "timestamp": timestamp, "realized_pnl": "0"})
@@ -140,22 +298,23 @@ class AverageCostLedger:
         pos = self._position(mint)
         if qty > pos["quantity"]:
             raise ValueError("Cannot sell more than the tracked position.")
-        proceeds = qty * price
+        proceeds = exact_decimal_multiply(qty, price)
         if not fee_included:
-            proceeds -= fee_value
-        proceeds -= network
+            proceeds = exact_decimal_subtract(proceeds, fee_value)
+        proceeds = exact_decimal_subtract(proceeds, network)
         if proceeds < 0:
             raise ValueError("Fees cannot exceed sale proceeds.")
         if pos["quantity"] == 0:
             raise ValueError("Cannot sell an empty position.")
         if pos["basis_complete"]:
-            allocated_cost = pos["cost_basis"] * qty / pos["quantity"]
-            realized = proceeds - allocated_cost
-            pos["cost_basis"] -= allocated_cost
+            allocated_cost = self._allocated_cost(pos, qty)
+            realized = exact_decimal_subtract(proceeds, allocated_cost)
+            pos["cost_basis"] = exact_decimal_subtract(
+                pos["cost_basis"], allocated_cost)
         else:
             allocated_cost = None
             realized = None
-        pos["quantity"] -= qty
+        pos["quantity"] = exact_decimal_subtract(pos["quantity"], qty)
         if pos["quantity"] == 0:
             pos["cost_basis"] = Decimal("0")
             pos["basis_complete"] = True
@@ -178,8 +337,9 @@ class AverageCostLedger:
             if pos["quantity"] and not pos["basis_complete"]:
                 pos["basis_complete"] = False
             else:
-                pos["cost_basis"] += qty * price
-        pos["quantity"] += qty
+                pos["cost_basis"] = exact_decimal_add(
+                    pos["cost_basis"], exact_decimal_multiply(qty, price))
+        pos["quantity"] = exact_decimal_add(pos["quantity"], qty)
         event = {"type": "DEPOSIT", "mint": mint, "quantity": str(qty),
                  "trading_pnl": "0", "basis_status": "known" if unit_price is not None else "unknown",
                  "timestamp": timestamp}
@@ -199,9 +359,10 @@ class AverageCostLedger:
             raise ValueError("Cannot withdraw more than the tracked position.")
         # A withdrawal is not a trading sale and realizes no P&L.
         if pos["quantity"] and pos["basis_complete"]:
-            allocated = pos["cost_basis"] * qty / pos["quantity"]
-            pos["cost_basis"] -= allocated
-        pos["quantity"] -= qty
+            allocated = self._allocated_cost(pos, qty)
+            pos["cost_basis"] = exact_decimal_subtract(
+                pos["cost_basis"], allocated)
+        pos["quantity"] = exact_decimal_subtract(pos["quantity"], qty)
         if pos["quantity"] == 0:
             pos["cost_basis"] = Decimal("0")
             pos["basis_complete"] = True
@@ -233,8 +394,8 @@ class AverageCostLedger:
         if not pos["basis_complete"]:
             return {"pnl": None, "status": "unknown_cost_basis", "currency": self.currency,
                     "price_age_seconds": age, "price_source": market_price.source}
-        value = pos["quantity"] * market_price.price
-        pnl = value - pos["cost_basis"]
+        value = exact_decimal_multiply(pos["quantity"], market_price.price)
+        pnl = exact_decimal_subtract(value, pos["cost_basis"])
         return {"pnl": str(pnl), "market_value": str(value), "cost_basis": str(pos["cost_basis"]),
                 "currency": self.currency, "status": "calculated",
                 "price_age_seconds": age, "price_source": market_price.source,
@@ -270,14 +431,16 @@ def realized_pnl_from_fills(fills):
             tracked = Decimal(ledger.snapshot(mint)["quantity"])
             sold = decimal_value(quantity, "Quantity")
             if sold > tracked:
-                ledger.deposit(mint, sold - tracked, unit_price=None, timestamp=timestamp)
+                ledger.deposit(mint, exact_decimal_subtract(sold, tracked),
+                               unit_price=None, timestamp=timestamp)
             event = ledger.sell(mint, quantity, price, fee=fee, network_fee=network,
                                 timestamp=timestamp)
             item = by_mint.setdefault(mint, {"pnl": Decimal("0"), "complete": True})
             if event["realized_pnl"] is None:
                 item["complete"] = False
             else:
-                item["pnl"] += Decimal(event["realized_pnl"])
+                item["pnl"] = exact_decimal_add(
+                    item["pnl"], Decimal(event["realized_pnl"]))
         else:
             raise ValueError("Fill side must be BUY or SELL.")
     return {

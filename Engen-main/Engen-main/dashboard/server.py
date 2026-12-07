@@ -28,10 +28,10 @@ if str(PROJECT_ROOT) not in sys.path:
 from dashboard.monitor_bridge import create_scan_function
 from dashboard.monitor_service import MonitorService
 from engine.logger import redact
-from engine.pnl import MarketPrice, realized_pnl_from_fills
+from engine.pnl import MarketPrice, AverageCostLedger
 from engine.market_data import fetch_market_price
 from engine.paper_copy_runner import get_paper_simulator, PAPER_SIMULATOR_LOCK as paper_simulator_lock
-from engine.paper_simulator import PaperSimulator
+from engine.paper_simulator import PaperSimulator, MAX_HISTORY_ENTRIES as PAPER_HISTORY_LIMIT
 from engine.solana_public import get_public_health, SolanaRPCError
 
 WALLETS_FILE = Path(os.environ.get("WALLETS_FILE", str(ROOT / "wallets.json")))
@@ -327,6 +327,95 @@ def set_profile_virtual_balance(profile_id, amount):
     return {"profile_id": profile_id, "mint": "USD", "amount": format(value, "f"),
             "balance_updated": True, "real_trading": False, "transaction_broadcast": False}
 
+def _bounded_paper_history(orders, fills):
+    """Slice one paper-history payload to the bounded-history design.
+
+    The simulator keeps at most PAPER_HISTORY_LIMIT fills (FIFO) and the
+    same number of terminal orders, folding evicted fills into a PnL
+    checkpoint. A dashboard payload must present exactly that window and
+    never re-expand it: ``orders`` arrives in presentation order (newest
+    first) and is cut to the limit, then ``fills`` is cut to the fills of
+    the orders that survived the slice (the E6 rule — the fills/PnL rows
+    served are those of the served orders), so a payload never contains
+    a fill whose order is not also served and never more than the limit
+    of either. This bounds presentation only; realised PnL is computed
+    separately from the full retained set plus the checkpoint, so it
+    does not shrink when old fills age out of the served window.
+    """
+    bounded_orders = list(orders)[:PAPER_HISTORY_LIMIT]
+    order_ids = {order.get("order_id") for order in bounded_orders}
+    bounded_fills = [fill for fill in fills
+                     if fill.get("order_id") in order_ids][:PAPER_HISTORY_LIMIT]
+    return bounded_orders, bounded_fills
+
+
+def _realized_pnl_from_retained_fills(db, retained_fills):
+    """Realised PnL for the direct-SQL report, checkpoint-aware.
+
+    Fills evicted by the simulator's history cap survive only as the
+    per-mint ``simulator_pnl_checkpoint`` (position + cumulative realised
+    PnL). Recomputing from the retained fills alone would silently drop
+    that realised PnL and lose the cost basis of a retained SELL whose
+    BUY was evicted, so seed the ledger from the checkpoint exactly as
+    ``PaperSimulator.pnl_summary`` does, then replay only the retained
+    fills on top (via the simulator's own replay, so the semantics —
+    including unknown-basis handling for oversold quantities — match).
+    ``retained_fills`` is every fill still stored, in rowid order: on a
+    capped database that is at most PAPER_HISTORY_LIMIT rows; on a
+    legacy uncapped database the full stored set is needed because no
+    checkpoint exists to summarise the evicted part. Only the payload
+    history is bounded — PnL must not silently drop with it.
+    """
+    checkpoint = {}
+    tables = {row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if "simulator_pnl_checkpoint" in tables:
+        checkpoint = {
+            row[0]: {"quantity": Decimal(row[1]),
+                     "cost_basis": None if row[2] is None else Decimal(row[2]),
+                     "basis_complete": bool(row[3]),
+                     "realized_pnl": Decimal(row[4]),
+                     "realized_complete": bool(row[5]),
+                     "realized_events": int(row[6])}
+            for row in db.execute(
+                """SELECT mint,quantity,cost_basis,basis_complete,realized_pnl,
+                   realized_complete,realized_events FROM simulator_pnl_checkpoint""")
+        }
+    ledger = AverageCostLedger()
+    # Seed positions by direct assignment, mirroring
+    # PaperSimulator._seed_pnl_ledger: a deposit(unit_price=basis/qty)
+    # round-trip through the Decimal context can leave dust that would
+    # corrupt later realised-PnL figures.
+    for mint, entry in checkpoint.items():
+        if entry["quantity"] <= 0:
+            continue
+        position = ledger._position(mint)
+        position["quantity"] = entry["quantity"]
+        position["cost_basis"] = entry["cost_basis"] if entry["basis_complete"] else Decimal("0")
+        position["basis_complete"] = entry["basis_complete"]
+    events = PaperSimulator._replay_fills(ledger, retained_fills)
+    by_mint = {}
+    for mint, entry in checkpoint.items():
+        if entry["realized_events"] > 0:
+            by_mint[mint] = {"realized_pnl": entry["realized_pnl"],
+                             "complete": entry["realized_complete"]}
+    for event in events:
+        if event["type"] != "SELL":
+            continue
+        item = by_mint.setdefault(event["mint"], {"realized_pnl": Decimal("0"),
+                                                  "complete": True})
+        if event["realized_pnl"] is None:
+            item["complete"] = False
+        else:
+            item["realized_pnl"] += Decimal(event["realized_pnl"])
+    return {
+        mint: {"pnl": str(item["realized_pnl"]) if item["complete"] else None,
+               "status": "calculated" if item["complete"] else "unknown_cost_basis",
+               "currency": "USD"}
+        for mint, item in sorted(by_mint.items())
+    }
+
+
 def load_profile_paper_simulation_report(profile_id):
     """Read one profile's isolated paper simulator and preserve legacy paper history."""
     profile_id = canonical_profile_id(profile_id)
@@ -334,6 +423,7 @@ def load_profile_paper_simulation_report(profile_id):
         "mode": "PAPER_SIMULATION", "simulated": True,
         "real_wallet_balances_included": False, "real_trading": False,
         "transaction_broadcast": False, "profile_id": profile_id,
+        "history_limit": PAPER_HISTORY_LIMIT,
         "database_available": False, "balances": {}, "orders": [], "fills": [],
         "available_balance": None, "available_balance_usd": None,
         "initial_balance": None, "portfolio_value_usd": None,
@@ -380,7 +470,7 @@ def load_profile_paper_simulation_report(profile_id):
                 query = (
                     "SELECT id,signature,side,asset_mint,asset_amount,quote_mint,"
                     + quote_amount_sql + ",status,created_at FROM paper_trades "
-                    "ORDER BY id DESC LIMIT 100"
+                    "ORDER BY id DESC LIMIT " + str(PAPER_HISTORY_LIMIT)
                 )
                 for row in db.execute(query):
                     legacy_orders.append({
@@ -403,11 +493,14 @@ def load_profile_paper_simulation_report(profile_id):
             {**order, "simulated": True, "real_trading": False, "transaction_broadcast": False}
             for order in sim_orders
         ]
-        base["orders"] = sorted(
+        merged_orders = sorted(
             simulator_orders + legacy_orders,
             key=lambda item: str(item.get("created_at") or ""), reverse=True
-        )[:100]
-        base["fills"] = sim_fills
+        )
+        # Fills are sliced to the same orders the payload serves: a fill
+        # whose order fell out of the bounded window is not served either,
+        # so the payload cannot re-expand past the history limit.
+        base["orders"], base["fills"] = _bounded_paper_history(merged_orders, sim_fills)
         base["pnl"] = simulator_report.get("pnl", base["pnl"])
         realized = base["pnl"].get("realized_by_mint", {})
         if not realized:
@@ -480,6 +573,7 @@ def load_paper_simulation_report(profile_id=None):
         "real_trading": False,
         "transaction_broadcast": False,
         "database_available": PAPER_SIMULATOR_DB.is_file(),
+        "history_limit": PAPER_HISTORY_LIMIT,
         "balances": {},
         "orders": [],
         "fills": [],
@@ -514,21 +608,45 @@ def load_paper_simulation_report(profile_id=None):
                  "asset_mint": row[3], "quantity": row[4], "quote_mint": row[5],
                  "status": row[6], "reason": row[7], "created_at": row[8]}
                 for row in db.execute("""SELECT order_id,signal_id,side,asset_mint,quantity,
-                    quote_mint,status,reason,created_at FROM simulated_orders ORDER BY created_at DESC LIMIT 100""")
+                    quote_mint,status,reason,created_at FROM simulated_orders
+                    ORDER BY rowid DESC LIMIT """ + str(PAPER_HISTORY_LIMIT))
             ]
-            base["fills"] = [
-                {"fill_id": row[0], "order_id": row[1], "asset_mint": row[2],
-                 "quantity": row[3], "reference_price": row[4], "execution_price": row[5],
-                 "gross_quote": row[6], "fee": row[7], "network_cost": row[8],
-                 "net_quote": row[9], "currency": row[10], "price_source": row[11],
-                 "price_timestamp": row[12], "price_age_seconds": row[13],
-                 "slippage_bps": row[14], "created_at": row[15]}
-                for row in db.execute("""SELECT fill_id,order_id,asset_mint,quantity,reference_price,
-                    execution_price,gross_quote,fee,network_cost,net_quote,currency,price_source,
-                    price_timestamp,price_age_seconds,slippage_bps,created_at
-                    FROM simulated_fills ORDER BY created_at DESC LIMIT 100""")
-            ]
-            all_fills = [
+            # Select fills by the served order_ids, not by an independent
+            # newest-fills window: on a legacy uncapped database a late
+            # fill for an order outside the served window would otherwise
+            # consume a window slot and a served order would appear
+            # without its fill row.
+            served_order_ids = [order["order_id"] for order in base["orders"]]
+            served_fills = []
+            if served_order_ids:
+                placeholders = ",".join("?" for _ in served_order_ids)
+                served_fills = [
+                    {"fill_id": row[0], "order_id": row[1], "asset_mint": row[2],
+                     "quantity": row[3], "reference_price": row[4], "execution_price": row[5],
+                     "gross_quote": row[6], "fee": row[7], "network_cost": row[8],
+                     "net_quote": row[9], "currency": row[10], "price_source": row[11],
+                     "price_timestamp": row[12], "price_age_seconds": row[13],
+                     "slippage_bps": row[14], "created_at": row[15]}
+                    for row in db.execute(
+                        """SELECT fill_id,order_id,asset_mint,quantity,reference_price,
+                        execution_price,gross_quote,fee,network_cost,net_quote,currency,price_source,
+                        price_timestamp,price_age_seconds,slippage_bps,created_at
+                        FROM simulated_fills WHERE order_id IN (""" + placeholders + """)
+                        ORDER BY rowid DESC LIMIT """ + str(PAPER_HISTORY_LIMIT),
+                        served_order_ids)
+                ]
+            # Serve fills for exactly the orders served above (rowid order
+            # is the storage FIFO order the history cap itself uses, unlike
+            # created_at, which can be backdated or replayed). Fills keep
+            # their previous newest-first presentation: the bounded slice
+            # is applied in chronological order and the result reversed.
+            base["orders"], base["fills"] = _bounded_paper_history(
+                base["orders"], list(reversed(served_fills)))
+            base["fills"] = list(reversed(base["fills"]))
+            # PnL is NOT computed from the sliced payload above: it replays
+            # every retained fill on top of the PnL checkpoint, so realised
+            # PnL stays complete even though the served history is bounded.
+            retained_fills = [
                 {"side": row[0], "asset_mint": row[1], "quantity": row[2],
                  "execution_price": row[3], "fee": row[4], "network_cost": row[5],
                  "created_at": row[6]}
@@ -537,8 +655,8 @@ def load_paper_simulation_report(profile_id=None):
                     JOIN simulated_orders o ON o.order_id=f.order_id
                     ORDER BY f.rowid""")
             ]
-            base["pnl"]["realized_by_mint"] = realized_pnl_from_fills(all_fills)
-    except (OSError, sqlite3.Error, ValueError) as exc:
+            base["pnl"]["realized_by_mint"] = _realized_pnl_from_retained_fills(db, retained_fills)
+    except (OSError, sqlite3.Error, ValueError, ArithmeticError) as exc:
         base["error"] = "Simulation report unavailable (" + type(exc).__name__ + ")."
     return base
 

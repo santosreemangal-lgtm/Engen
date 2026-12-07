@@ -719,3 +719,31 @@ Verify the corrected PR #70 head with GitHub Actions. If green, proceed to a tru
 ### Next acceptance item
 
 Add a separate process-level crash/restart test using a disposable SQLite database and offline/mock inputs. The test must start a child process to create durable pending state, terminate it, launch a fresh child process against the same temporary database, and verify lease fencing/reclaim, source evidence retention, pending-order recovery and idempotent paper fills. Inspect existing test harness and CLI contracts before implementation; do not touch production data. Keep PR #70 Draft/unmerged and stack any follow-up beneath the canonical PR #48 chain.
+
+
+## 2026-12-07 — Revalidate canonical runtime gaps and reprioritize next acceptance
+
+- Repository metadata rechecked: default branch `main`; repository remains public and writable by the connected GitHub identity.
+- Canonical PR #48 remains open, Draft and unmerged. Canonical branch: `rewrite/rust-backend-20261109`; exact head at inspection: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #70 remains open, Draft and unmerged. Feature branch: `test/rust-proportional-sell-restart-e2e-20261203`; exact head at inspection: `81471a92e26e6966d864d157934af0ade865bd27`.
+- Exact-head GitHub Actions Run #722 (`47471678984`) completed SUCCESS on PR #70 head `81471a92e26e6966d864d157934af0ade865bd27`. The Rust job passed formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2 and Phase 8 references, dashboard/browser syntax and Clippy. Local Cargo commands remain NOT TESTED.
+
+### Current audit evidence and limitation
+
+- Re-read `Engen-main/Engen-main/rust-engine/PHASE1_AUDIT.md` and `PHASE2_SOLANA_TRANSACTION_ENGINE.md` from the canonical branch. Both documents identify their audited source head as `06bceb284d57d29ff5f27d9ffd8c47dd8616ee01` and audit date 2026-11-10; these are historical snapshots, not a current-head re-audit.
+- The canonical PR #48 description still states that the Rust HTTP/API server and production runtime composition are not implemented. The later stacked PRs #67–#70 add a one-shot paper-queue bootstrap and increasingly complete paper-order recovery E2Es, but the one-shot command is not a continuous production lifecycle and does not close the HTTP/API or full runtime-composition gates.
+- PR #70 proves persistent SQLite reopen inside one test process. It does not prove actual OS-process termination and fresh-process recovery.
+- No code change was made in this run: the next code task needs a current-head architecture/API inventory and a precise decision about the runtime lifecycle boundary before adding another isolated E2E. Avoid building a process-restart test around the one-shot bootstrap and mistaking it for production-runtime acceptance.
+
+### Priority correction
+
+1. Re-audit the current canonical head against the 2026-11-10 Phase 1 inventory; update the file-by-file non-Rust runtime inventory and identify what later PRs actually closed.
+2. Implement the smallest missing Rust application-composition boundary on a new feature branch stacked on the canonical PR #48 chain: one explicit, paper-only runtime lifecycle that wires stores, monitor service, Fresh-first/bounded-History scheduling, transaction processing, paper queue/fill service, health/readiness and bounded shutdown. Do not introduce live capabilities or a Python sidecar.
+3. Add the process-boundary crash/restart E2E against that explicit lifecycle using only a disposable SQLite fixture and loopback/mock inputs. Verify lease fencing, pending order recovery, source-evidence retention and exactly-once fills.
+4. Complete Rust HTTP/API/security parity and then the latency benchmark; the under-100-ms target remains NOT TESTED.
+
+### Verification and safety
+
+- Run #722 is the latest verified exact-head result for PR #70; no new workflow was triggered by this documentation review.
+- No user database, production data, secrets, private keys or seed phrases were accessed. No evidence was deleted/pruned. No new dependency, live trading, signing, broadcasting, merge, deployment, cutover, repository setting change or paid service was used.
+- PR #48 and PR #70 remain Draft/unmerged. This record does not approve production runtime use.

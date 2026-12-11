@@ -43,3 +43,36 @@ Reduce the Rust validation workflow to least-privilege, validation-only behavior
 ### Next task
 
 Perform a fresh file-by-file inventory at the current canonical branch HEAD: enumerate all non-test/non-init Python production files, map each to its Rust implementation and tests, inspect the actual Rust binary/module wiring, and update the parity matrix with the exact audited SHA. Do not implement the application bootstrap until the complete current source and existing service constructors have been inspected. Keep PR #48 and all migration PRs Draft/unmerged.
+
+
+## 2026-12-11 — Revalidate canonical head and close PR #71 CI evidence
+
+- Repository default branch: `main`.
+- Canonical migration PR #48 remains open, Draft and unmerged; head branch `rewrite/rust-backend-20261109`, exact head SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #71 remains open, Draft and unmerged; feature branch `fix/rust-ci-readonly-permissions-20261209`, exact head before this documentation-only update `5dd756c4b76edf2dbb041cf6d367338844ba3a1b`.
+- GitHub Actions Run #725, ID `48468167088`, completed SUCCESS on that exact PR #71 head. Job `rust` and all configured steps passed: checkout, toolchain setup, rustfmt check, all Rust targets, public read-only RPC smoke, selected Python Phase 2 and Phase 8 reference suites, dashboard syntax and Clippy. No local test run is claimed.
+- Run URL: https://github.com/santosreemangal-lgtm/Engen/actions/runs/48468167088
+
+### Current canonical workflow discrepancy
+
+- Re-fetched `.github/workflows/rust-engine.yml` from the actual canonical PR #48 head. It still declares `contents: write` and `actions: write`, formats source in-place, and contains a bot commit/push plus workflow-dispatch step.
+- Re-fetched the same path from PR #71's feature branch. It declares only `contents: read`, uses check-only formatting, and has no auto-commit/push/dispatch step.
+- Therefore the least-privilege correction is VERIFIED on PR #71 only; it is NOT yet present on the canonical branch. Do not report the canonical branch as hardened until a separately reviewed change is accepted. This automation did not merge or change PR #48.
+
+### Current-head inventory snapshot
+
+- Canonical PR #48 tree SHA: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Recursive Git tree contains 148 blobs; 21 Rust source files under `rust-engine/src` (including `main.rs` and `lib.rs`).
+- Tree enumeration found 38 non-test/non-init Python production files when test-named utility `tools/test_evaluate_transaction_labels.py` is excluded. This reconciles the 38-file count in the older audit; the tree-based list is a fresh path inventory, not a full semantic parity review.
+- The existing `PHASE1_AUDIT.md` still identifies itself as audited at source SHA `06bceb284d57d29ff5f27d9ffd8c47dd8616ee01`, not the current canonical head. It must not be presented as a current-head semantic audit.
+- Current `main.rs` remains a read-only CLI with `scan-wallet-once`; `lib.rs` exports domain modules but does not compose a long-running production application, HTTP server, or shared service lifecycle.
+
+### Status and next task
+
+- PR #71 workflow code: VERIFIED by exact-head Run #724 and latest-head Run #725.
+- PR #71 documentation-only update below: no separate CI is claimed because the workflow path filter does not include root documentation.
+- Canonical workflow hardening: PENDING separate review; canonical branch still has write-capable workflow.
+- Rust production composition/API parity/process-level recovery/complete Python-Rust parity/latency target: INCOMPLETE or NOT TESTED as previously documented.
+- Next task: complete a semantic, file-by-file parity review of all 38 Python production paths against their Rust implementations and tests, inspecting full relevant files before proposing any runtime-composition code. Keep PR #48 and all migration PRs Draft/unmerged.
+
+- No production code, real database, secrets, repository settings, paid service, deployment or cutover was changed.

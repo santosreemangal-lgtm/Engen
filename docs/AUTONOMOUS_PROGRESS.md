@@ -76,3 +76,22 @@ Perform a fresh file-by-file inventory at the current canonical branch HEAD: enu
 - Next task: complete a semantic, file-by-file parity review of all 38 Python production paths against their Rust implementations and tests, inspecting full relevant files before proposing any runtime-composition code. Keep PR #48 and all migration PRs Draft/unmerged.
 
 - No production code, real database, secrets, repository settings, paid service, deployment or cutover was changed.
+
+
+## 2026-12-12 — Revalidate latest PR #71 head and inspect canonical runtime boundary
+
+- Repository default branch: `main`; repository is public and current GitHub connection has read/push permissions.
+- Canonical PR #48: open, Draft, unmerged; base `feature/engen-vision-core-20261108`, head `rewrite/rust-backend-20261109`. The branch search confirms the canonical branch still exists. Its current inspected head remains `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #71: open, Draft, unmerged; base remains `rewrite/rust-backend-20261109`; feature head `b99903fd80eb5284cc134c702636f40a199901cf`.
+- Latest-head GitHub Actions verification: Run #726, ID `48705084450`, completed SUCCESS on exact PR #71 HEAD `b99903fd80eb5284cc134c702636f40a199901cf`. Job `rust` completed successfully. Steps passed: checkout, toolchain setup, rustfmt check, `cargo test --all-targets`, public read-only RPC smoke, selected Python Phase 2 references, Python Phase 8 P&L/ROI references, dashboard syntax, and Clippy. Run URL: https://github.com/santosreemangal-lgtm/Engen/actions/runs/48705084450.
+- Re-fetched the canonical workflow from PR #48 and the feature workflow from PR #71. Canonical still has `contents: write`, `actions: write`, source-mutating formatting, automatic commit/push, and workflow dispatch. PR #71 has only `contents: read`, check-only formatting, and no automatic push/dispatch. The fix is verified only on PR #71; canonical security remains pending review.
+- Inspected the complete canonical `rust-engine/src/main.rs` and `lib.rs`. The binary remains a read-only CLI with `scan-wallet-once`; `lib.rs` exports domain modules but does not compose a continuous application lifecycle or HTTP server. The scan command requires an explicit SQLite path, uses read-only monitoring, and reports paper execution disabled.
+- Existing audit files requested at repository root and at `Engen-main/Engen-main/` were not found by the GitHub Contents API at the guessed paths (404). Do not treat the prior audit contents as freshly re-read in this run. The PR #71 progress document itself records that the old Phase 1 audit used an older source SHA.
+
+### Status and next task
+
+- PR #71 latest exact-head CI: VERIFIED (Run #726).
+- Canonical workflow hardening: NOT ACCEPTED; PR #48 remains unchanged and write-enabled.
+- Unified Rust production runtime/API, complete Python/Rust semantic parity, OS-process restart recovery, and under-100-ms receipt-to-ledger benchmark: INCOMPLETE / NOT TESTED.
+- Full 38-file semantic parity matrix was not produced in this run: the available GitHub connector exposed file fetches but no Git tree/list-contents read operation, and the previously referenced audit paths returned 404. Do not invent the file list or claim semantic parity. Next step is to obtain the canonical recursive tree and fetch the actual audit/source paths, then build a path-by-path mapping before any runtime composition edits.
+- No code/runtime changes, database access, real-data changes, secrets/settings changes, new dependency, paid service, merge, deployment, or cutover.

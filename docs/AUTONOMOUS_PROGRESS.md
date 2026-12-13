@@ -95,3 +95,40 @@ Perform a fresh file-by-file inventory at the current canonical branch HEAD: enu
 - Unified Rust production runtime/API, complete Python/Rust semantic parity, OS-process restart recovery, and under-100-ms receipt-to-ledger benchmark: INCOMPLETE / NOT TESTED.
 - Full 38-file semantic parity matrix was not produced in this run: the available GitHub connector exposed file fetches but no Git tree/list-contents read operation, and the previously referenced audit paths returned 404. Do not invent the file list or claim semantic parity. Next step is to obtain the canonical recursive tree and fetch the actual audit/source paths, then build a path-by-path mapping before any runtime composition edits.
 - No code/runtime changes, database access, real-data changes, secrets/settings changes, new dependency, paid service, merge, deployment, or cutover.
+
+
+
+## 2026-12-13 — Revalidate canonical Phase 2 CI and audit the real audit path
+
+- Repository metadata: default branch `main`; repository remains public.
+- Canonical PR #48 remains open, Draft and unmerged. Base: `feature/engen-vision-core-20261108`; head: `rewrite/rust-backend-20261109`; exact head SHA: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #71 remains open, Draft and unmerged. Base: `rewrite/rust-backend-20261109`; head: `fix/rust-ci-readonly-permissions-20261209`; exact head SHA at inspection: `e87d8c3ee3ba787a4788b3a0f2ee1d5f4f9aee53`.
+- PR #48 description explicitly identifies PR #48 as the sole canonical Rust migration PR and says all migration work must stack on its head. No branch, PR base, or review state was changed.
+
+### Canonical head CI — newly verified
+
+- Queried workflow runs associated with exact canonical HEAD `b0df77d2775e4b4280442cf35ea64f40c4292d6b`, event `pull_request`.
+- Rust Engine Checks run #437, ID `43449550995`, completed **SUCCESS**. The associated `rust` job completed successfully.
+- Completed steps: checkout, Rust toolchain setup, formatting check, `cargo test --all-targets`, public read-only RPC smoke, selected Python Phase 2 behavioral-reference suites, Python Phase 8 P&L/ROI suite, dashboard Python/JavaScript syntax checks, and Clippy.
+- Conditional source-format artifact/upload and bot commit/push/dispatch steps were **SKIPPED** for this pull-request event. This does not remove their risk on a push to the canonical branch: the canonical workflow still grants `contents: write` and `actions: write` and still contains those source-mutating/dispatch steps.
+- Run URL: https://github.com/santosreemangal-lgtm/Engen/actions/runs/43449550995
+- This is CI verification of the canonical HEAD, not proof of Phase 2 acceptance or full runtime parity. The PR description's statement that the latest Phase 2 changes are awaiting CI should be treated as stale relative to this successful exact-SHA run; acceptance gaps listed in the audit remain open.
+- No local tests were run or claimed.
+
+### Audit/source evidence re-read
+
+- Located and fetched the actual audit at `Engen-main/Engen-main/rust-engine/PHASE1_AUDIT.md` (blob SHA `136211875aeb25782240f9d71b66fad0af0b77e6`).
+- The audit is dated 2026-11-10 and records audited source SHA `06bceb284d57d29ff5f27d9ffd8c47dd8616ee01`, so it is not a fresh semantic audit of current HEAD.
+- Its documented baseline: 20 Rust domain modules; 38 non-test/non-init Python production/runtime files; 18 Python paths without dedicated Rust production equivalents; 3 orchestration paths only partially represented. It explicitly states no module is proven end-to-end production-parity complete, no Rust HTTP/API server or production application composition exists, and Phase 2 remains unaccepted.
+- The audit's required missing paths include Rust server/bootstrap, health/readiness, structured logging, monitor lifecycle, paper-trading orchestration, pending-copy reporting, Telegram paper-only adapter, operational CLI and tooling. This list is a dated audit result, not a claim that the same exact mapping has been revalidated at HEAD.
+- Re-read canonical `.github/workflows/rust-engine.yml` (blob SHA `52ed880d055d858cfc111c4d240dee751654da5e`). It still declares `contents: write` and `actions: write`; a canonical push may run `cargo fmt --all`, commit/push formatting changes, and dispatch another workflow. The pull_request run above skipped these conditional steps only because it was not a push event.
+- Inspected canonical `rust-engine/Cargo.toml`, `src/main.rs`, and `src/lib.rs`. The binary remains a read-only CLI/one-shot scan entrypoint; the library exports domain modules but is not a composed HTTP/monitor/paper application runtime. No live execution capability was added.
+
+### Current acceptance status and next task
+
+- Canonical exact-head Rust CI: **VERIFIED** by run #437.
+- Canonical workflow least-privilege: **BLOCKED/PENDING REVIEW**; PR #71 contains the correction, but canonical branch remains write-enabled. Do not duplicate the same fix or merge automatically.
+- Phase 1 audit freshness: **STALE**; the audit source SHA is older than canonical HEAD.
+- Full Python/Rust semantic parity, production service composition, Rust HTTP/API security parity, durable process-level recovery, and under-100-ms receipt-to-ledger benchmark: **INCOMPLETE / NOT TESTED**.
+- Next engineering task: refresh the Phase 1 inventory from the exact current canonical tree, then inspect each relevant Python source and Rust counterpart before updating the matrix. The connector can fetch known paths and PR changed-file lists, but the recursive tree enumeration endpoint was not exposed in this run; do not fabricate a fresh 38-file path inventory from the dated audit.
+- PR #48 and PR #71 remain Draft/unmerged. No production code, real database, user data, secrets, settings, paid service, deployment, or cutover was changed.

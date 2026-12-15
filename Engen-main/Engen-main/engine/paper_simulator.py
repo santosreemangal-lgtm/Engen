@@ -101,7 +101,11 @@ class PaperSimulator:
                     ON CONFLICT(mint) DO UPDATE SET amount=excluded.amount""",
                     [(m,str(a)) for m,a in balances.items()])
                 if fill is not None:
-                    db.execute("""INSERT INTO simulated_fills VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    db.execute("""INSERT INTO simulated_fills(
+                        fill_id,order_id,asset_mint,quantity,reference_price,execution_price,
+                        gross_quote,fee,network_cost,net_quote,currency,price_source,
+                        price_timestamp,price_age_seconds,slippage_bps,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         tuple(fill[k] for k in ("fill_id","order_id","asset_mint","quantity","reference_price",
                         "execution_price","gross_quote","fee","network_cost","net_quote","currency",
                         "price_source","price_timestamp","price_age_seconds","slippage_bps","created_at")))

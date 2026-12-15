@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -430,6 +431,38 @@ class PaperSimulatorTests(unittest.TestCase):
         self.assertFalse(report["real_wallet_balances_included"])
         self.assertFalse(report["real_trading"])
         self.assertFalse(report["transaction_broadcast"])
+
+    def test_fill_persistence_accepts_rust_additive_fee_columns(self):
+        # Rust's additive migration adds these NOT NULL columns with defaults.
+        # Python must name its legacy columns explicitly rather than rely on
+        # positional INSERT matching the table's total column count.
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "simulator.db"
+            simulator = self.make_simulator(directory)
+            with sqlite3.connect(db_path) as db:
+                db.execute(
+                    "ALTER TABLE simulated_fills "
+                    "ADD COLUMN base_network_fee TEXT NOT NULL DEFAULT '0'"
+                )
+                db.execute(
+                    "ALTER TABLE simulated_fills "
+                    "ADD COLUMN priority_fee TEXT NOT NULL DEFAULT '0'"
+                )
+
+            order = self.create(simulator, signal="rust-schema-compatible-fill")
+            result = simulator.execute_order(order["order_id"], price(), now=NOW)
+            self.assertEqual(result["status"], "FILLED")
+            self.assertEqual(len(simulator.fills), 1)
+
+            with sqlite3.connect(db_path) as db:
+                fee_columns = db.execute(
+                    "SELECT base_network_fee,priority_fee FROM simulated_fills"
+                ).fetchone()
+            self.assertEqual(fee_columns, ("0", "0"))
+
+            reopened = PaperSimulator({QUOTE: "1"}, db_path=db_path)
+            self.assertEqual(len(reopened.fills), 1)
+            self.assertEqual(reopened.balances[MINT], Decimal("2"))
 
     def test_order_validation_rejects_invalid_side_and_price_settings(self):
         simulator = self.make_simulator()

@@ -65,3 +65,14 @@ Inspect and test the monitor orchestration path for Fresh-first ordering, capped
 - Updated progress documentation with this finding. Exact-head CI for the resulting commit must be checked before marking VERIFIED.
 - No local Cargo tests were run. No real data, database, secrets, paid services, live trading, signing, broadcasting, merge, deployment, or cutover used.
 - Next: verify the new PR workflow run; if formatting passes, inspect Rust tests and continue Fresh-first/History cap/one-worker orchestration audit.
+
+
+## 2026-12-17 — CI diagnosis and monitor orchestration review
+
+- PR #74 exact-head Run #730 (ID `49711223221`, SHA `966b0e6557b09822910a0d6d61477400f5bea78e`) completed FAILURE. Job log proves the sole failure was `cargo fmt --all -- --check`: rustfmt requested a line wrap in the newly added test. Rust unit/integration tests and later checks were skipped; this was not a test assertion failure.
+- Applied the exact formatting-only correction and committed `93178f63c2aaacacc3d6bdad037dfd84c8208e00`. No test behavior/assertions changed.
+- New exact-head PR #74 Run #731 (ID `49966003865`, SHA `93178f63c2aaacacc3d6bdad037dfd84c8208e00`) was observed queued at 2026-12-17 03:14:57 UTC. CI result remains NOT TESTED until completion.
+- Reviewed canonical `monitor_scheduler.rs` in full. It defines Fresh-first stage selection, History batch clamp 10–25, per-wallet 1,000-history cap, single-cycle atomic gate, 30-second initial 429 cooldown, exponential doubling, Retry-After maximum, 600-second cap, and success reset. Unit tests cover each of those scheduler primitives.
+- Reviewed canonical `monitor_service.rs` and the `monitor_wallet` orchestration in `transaction_monitor.rs`. The service holds one worker JoinHandle and avoids spawning another while it is active. `monitor_wallet` processes Fresh first and only proceeds to History when Fresh pending count reaches zero; history batch comes from `ENGEN_HISTORY_BATCH` if valid (10–25), otherwise defaults to 25.
+- Remaining verification gap: the scheduler primitives and per-wallet orchestration are present, but end-to-end proof across concurrent service instances/processes, persistent cursor restart, and real monitor-cycle integration with the atomic cycle gate was not established in this review. Do not claim global one-worker-per-process or cross-process exclusion from the service-local JoinHandle alone.
+- Next: inspect how `ScanCycleGate` is wired into the actual runtime entrypoint and how history cursor advances/restarts; add only a focused disposable-store regression if an untested gap is confirmed.

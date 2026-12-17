@@ -1239,7 +1239,10 @@ mod tests {
         missing_lane.as_object_mut().unwrap().remove("source_lane");
 
         let mut missing_eligibility = buy_signal(&"a".repeat(64));
-        missing_eligibility.as_object_mut().unwrap().remove("paper_copy_eligible");
+        missing_eligibility
+            .as_object_mut()
+            .unwrap()
+            .remove("paper_copy_eligible");
 
         let mut unknown_lane = buy_signal(&"b".repeat(64));
         unknown_lane["source_lane"] = json!("unknown");

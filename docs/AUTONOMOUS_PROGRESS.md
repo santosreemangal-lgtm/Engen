@@ -55,3 +55,13 @@ Inspect and test the monitor orchestration path for Fresh-first ordering, capped
 - Only source and unit-test code changed; tests use the existing in-memory paper simulator.
 - No real database, user data, order/fill evidence, or production runtime was accessed.
 - No new dependency, paid service, secret, live trading, signing, transaction broadcasting, merge, deployment, or cutover.
+
+
+## 2026-12-17 — Resolve exact-head Rust formatting failure
+
+- Inspected PR #74 exact head `966b0e6557b09822910a0d6d61477400f5bea78e` and Actions Run #730 (ID `49711223221`).
+- Run #730 FAILED at `cargo fmt --all -- --check`; the log identifies one formatting-only diff in the new regression test at `paper_copy_runner.rs`. All subsequent test steps were skipped. This is not evidence of a Rust test failure.
+- Applied only the rustfmt-prescribed line wrapping to the `remove("paper_copy_eligible")` expression. No assertions or behavior changed.
+- Updated progress documentation with this finding. Exact-head CI for the resulting commit must be checked before marking VERIFIED.
+- No local Cargo tests were run. No real data, database, secrets, paid services, live trading, signing, broadcasting, merge, deployment, or cutover used.
+- Next: verify the new PR workflow run; if formatting passes, inspect Rust tests and continue Fresh-first/History cap/one-worker orchestration audit.

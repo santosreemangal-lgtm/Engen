@@ -551,11 +551,10 @@ pub fn queue_paper_orders_at_with_policy(
         if !result.is_object() {
             continue;
         }
-        if result
-            .get("source_lane")
-            .and_then(Value::as_str)
-            .is_some_and(|lane| lane != "fresh")
-            || result.get("paper_copy_eligible").and_then(Value::as_bool) == Some(false)
+        // Fail closed at the order-creation boundary: missing lane metadata
+        // is not proof that a result came from the Fresh lane.
+        if result.get("source_lane").and_then(Value::as_str) != Some("fresh")
+            || result.get("paper_copy_eligible").and_then(Value::as_bool) != Some(true)
         {
             continue;
         }
@@ -1165,6 +1164,8 @@ mod tests {
         json!({
             "signature":signature,
             "signature_observation":{"confirmation_status":"confirmed","slot":100,"block_time":1760000000},
+            "source_lane":"fresh",
+            "paper_copy_eligible":true,
             "status":"success",
             "metadata_complete":true,
             "signers":[WALLET],
@@ -1180,6 +1181,8 @@ mod tests {
         json!({
             "signature":signature,
             "signature_observation":{"confirmation_status":"finalized","slot":101,"block_time":1760000001},
+            "source_lane":"fresh",
+            "paper_copy_eligible":true,
             "status":"success",
             "metadata_complete":true,
             "signers":[WALLET],
@@ -1225,6 +1228,36 @@ mod tests {
             None,
         )
         .unwrap();
+        assert!(queued.is_empty());
+        assert!(simulator.orders().is_empty());
+    }
+
+    #[test]
+    fn missing_or_untrusted_lane_metadata_is_never_queued_for_paper_execution() {
+        let mut simulator = simulator();
+        let mut missing_lane = buy_signal(&"9".repeat(64));
+        missing_lane.as_object_mut().unwrap().remove("source_lane");
+
+        let mut missing_eligibility = buy_signal(&"a".repeat(64));
+        missing_eligibility
+            .as_object_mut()
+            .unwrap()
+            .remove("paper_copy_eligible");
+
+        let mut unknown_lane = buy_signal(&"b".repeat(64));
+        unknown_lane["source_lane"] = json!("unknown");
+
+        let rows = vec![missing_lane, missing_eligibility, unknown_lane];
+        let queued = queue_paper_orders(
+            WALLET,
+            &rows,
+            &mut simulator,
+            AllowedSides::Both,
+            &CopySettings::default(),
+            None,
+        )
+        .unwrap();
+
         assert!(queued.is_empty());
         assert!(simulator.orders().is_empty());
     }

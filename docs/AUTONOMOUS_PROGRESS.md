@@ -76,3 +76,51 @@ Inspect and test the monitor orchestration path for Fresh-first ordering, capped
 - Reviewed canonical `monitor_service.rs` and the `monitor_wallet` orchestration in `transaction_monitor.rs`. The service holds one worker JoinHandle and avoids spawning another while it is active. `monitor_wallet` processes Fresh first and only proceeds to History when Fresh pending count reaches zero; history batch comes from `ENGEN_HISTORY_BATCH` if valid (10–25), otherwise defaults to 25.
 - Remaining verification gap: the scheduler primitives and per-wallet orchestration are present, but end-to-end proof across concurrent service instances/processes, persistent cursor restart, and real monitor-cycle integration with the atomic cycle gate was not established in this review. Do not claim global one-worker-per-process or cross-process exclusion from the service-local JoinHandle alone.
 - Next: inspect how `ScanCycleGate` is wired into the actual runtime entrypoint and how history cursor advances/restarts; add only a focused disposable-store regression if an untested gap is confirmed.
+
+
+
+## 2026-12-19 — Verify Fresh-lane fail-closed queue correction
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Default branch HEAD observed: `8d8e9a852a16b6fc8550adbf7809cd63338a2f22` (2026-12-07 commit).
+- Canonical migration branch: `rewrite/rust-backend-20261109`.
+- Canonical SHA: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Canonical PR #48: open, Draft, unmerged; its body explicitly says it is the sole canonical migration PR and production runtime/API is not yet implemented.
+- Feature PR #74: open, Draft, unmerged.
+- Feature branch HEAD verified by GitHub commit lookup: `a6dd0b30565fa5debd1ee687324c17b205658010`.
+- Code commit: `ff3a4b8e4cfc147684266e044cd1030f2f1bd8d7`.
+- Formatting-only correction: `93178f63c2aaacacc3d6bdad037dfd84c8208e00`.
+- Current progress-document commit: `a6dd0b30565fa5debd1ee687324c17b205658010`.
+
+### Exact-head CI verification
+
+- GitHub Actions Rust Engine Checks Run #732, ID `49966066106`, completed SUCCESS on exact feature-branch HEAD `a6dd0b30565fa5debd1ee687324c17b205658010`.
+- Rust job completed successfully.
+- Passed: Rust formatting; Rust unit/integration tests; public read-only Solana RPC smoke; selected Python Phase 2 reference tests; Python Phase 8 P&L/ROI reference tests; dashboard/backend/browser syntax; Clippy.
+- Expected non-mutating steps were skipped: producing/uploading a formatted source artifact and the old canonical rustfmt normalization/dispatch step. The workflow job and all substantive validation steps completed successfully.
+- Local Cargo commands remain NOT TESTED; verification is GitHub Actions only.
+- This verifies PR #74's fail-closed queue correction on the exact branch head at this inspection. It does not verify the entire Rust runtime or make PR #74 a production acceptance.
+
+### Current architecture audit
+
+- Canonical `rewrite/rust-backend-20261109` source path is under `Engen-main/Engen-main/rust-engine`; root-level `rust-engine/src` is not the repository path.
+- Canonical `main.rs` still exposes read-only CLI commands including one-shot wallet scan; it does not construct a long-running production monitor/application runtime.
+- Canonical `paper_simulator.rs` does not yet contain `PaperCommitLease` or lease-aware persistent automatic-copy create/execute methods.
+- Canonical `paper_copy_runner.rs` has the queue path, but its eligibility guard on this base allowed missing `source_lane` / `paper_copy_eligible`; PR #74 now closes that exact gap.
+- Separate stacked feature branches contain durable monitor lease storage, MonitorService lease handling, paper commit-boundary lease/freshness checks, and a one-shot queue bootstrap. These are not equivalent to being integrated into canonical PR #48. Do not infer they are part of the canonical head.
+- PR #48's own description explicitly states that a production binary/server/runtime and complete end-to-end production parity are not yet implemented.
+
+### Status
+
+- **VERIFIED:** PR #74 code and regression tests pass exact-head GitHub Actions Run #732.
+- **PARTIAL:** scheduler policy primitives exist, but global runtime integration and durable cursor/restart behavior are not proven on canonical head.
+- **INCOMPLETE:** lease-fenced paper commit path, lease-aware runner wiring, production application lifecycle, HTTP/API/security parity, full differential parity, process crash/restart E2E, and <100 ms local receipt-to-ledger benchmark.
+- **NOT TESTED:** local Cargo commands; production runtime; actual cross-process end-to-end from profile activation through paper fill.
+
+### Next task
+
+Reconcile the existing stacked lease/fence/queue-bootstrap changes against the canonical branch without merging or rebasing history. The next implementation proposal should be the smallest coherent, testable integration slice that carries one exact profile/wallet lease identity from monitor ownership through the Fresh-only paper queue to the same-database atomic paper commit. Keep PR #48 and all child PRs Draft/unmerged; do not enable continuous execution or cut over production.
+
+### Safety
+
+No real application database, user data, order/fill evidence, secrets, private keys or seed phrases were accessed. No production runtime was started. No paid API/service, new dependency, live trading, signing, broadcast, merge, deployment, branch rewrite, or cutover was used.

@@ -124,3 +124,37 @@ Reconcile the existing stacked lease/fence/queue-bootstrap changes against the c
 ### Safety
 
 No real application database, user data, order/fill evidence, secrets, private keys or seed phrases were accessed. No production runtime was started. No paid API/service, new dependency, live trading, signing, broadcast, merge, deployment, branch rewrite, or cutover was used.
+
+
+## 2026-12-20 — Verify latest PR #74 head and re-check runtime integration
+
+- Re-inspected repository metadata, default branch, latest commits, open PRs, PR #48, PR #74, and recent Actions runs.
+- Default branch remains `main`; latest observed main commit is `8d8e9a852a16b6fc8550adbf7809cd63338a2f22`.
+- PR #48 remains open Draft/unmerged. Its base is `feature/engen-vision-core-20261108` at `7c4d274b214d197b89fd6745305861156684d227`; its head is canonical migration branch `rewrite/rust-backend-20261109` at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #74 remains open Draft/unmerged, based on the canonical migration branch at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`. Its exact current head before this progress update was `91ae1a1412dfc6dd0cc5d694eff583b78a9c7d60`.
+
+### Exact-head CI
+
+- GitHub Actions Rust Engine Checks Run #733, ID `50435744506`, completed SUCCESS on exact PR #74 head `91ae1a1412dfc6dd0cc5d694eff583b78a9c7d60`.
+- Rust job steps observed successful: formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2 and Phase 8 reference tests, dashboard/backend/browser syntax, and Clippy.
+- No local Cargo execution was performed. This CI result verifies the PR #74 head and its narrow queue-boundary correction, not full runtime acceptance.
+
+### Runtime integration re-check
+
+- Re-read canonical `Engen-main/Engen-main/rust-engine/src/main.rs`, `monitor_service.rs`, and `monitor_scheduler.rs`.
+- `main.rs` remains a read-only CLI with an explicit one-shot wallet scan; it does not construct a long-running application/monitor runtime.
+- `monitor_service.rs` owns a service-local worker handle and has tests for concurrent starts sharing one worker within the same service instance. This does not establish cross-process exclusion.
+- `monitor_scheduler.rs` contains Fresh-first planning, bounded History batches, the 1,000-signature wallet cap, a process-local atomic cycle gate, and bounded 429 backoff/Retry-After policy. The inspected entrypoint does not wire these primitives into a long-running production cycle.
+- No runtime code was changed in this run: implementing the missing composition safely requires reconciling the existing lease, commit-fence, and queue-bootstrap branches as one coherent design. A partial CLI wiring would not satisfy production lifecycle or restart-recovery requirements.
+
+### Status and next task
+
+- **VERIFIED:** PR #74 exact current head before this documentation update passed Run #733.
+- **PARTIAL:** Fresh-only queue boundary is covered by CI; monitor scheduler policies exist as tested primitives.
+- **BLOCKED for full runtime acceptance:** canonical entrypoint still lacks long-running runtime composition and integrated durable lease/commit-fence lifecycle.
+- **NOT TESTED:** local Cargo, independent-process restart/fault recovery, full end-to-end profile-to-paper-fill path, and <100 ms receipt-to-ledger benchmark.
+- Next task: inspect the complete diffs and dependency/API contracts of the durable monitor lease, MonitorService lease guard, paper commit lease fence, and Rust queue bootstrap branches. Select one coherent integration slice based on exact shared interfaces and disposable-store tests. Do not merge, rebase, deploy, or cut over.
+
+### Safety
+
+No production database or user data was opened. No order/fill/source evidence was modified. No secrets, private keys, signing, broadcasting, paid service, live trading, merge, deployment, or repository-setting changes were used.

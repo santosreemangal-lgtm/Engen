@@ -132,3 +132,35 @@ Perform a fresh file-by-file inventory at the current canonical branch HEAD: enu
 - Full Python/Rust semantic parity, production service composition, Rust HTTP/API security parity, durable process-level recovery, and under-100-ms receipt-to-ledger benchmark: **INCOMPLETE / NOT TESTED**.
 - Next engineering task: refresh the Phase 1 inventory from the exact current canonical tree, then inspect each relevant Python source and Rust counterpart before updating the matrix. The connector can fetch known paths and PR changed-file lists, but the recursive tree enumeration endpoint was not exposed in this run; do not fabricate a fresh 38-file path inventory from the dated audit.
 - PR #48 and PR #71 remain Draft/unmerged. No production code, real database, user data, secrets, settings, paid service, deployment, or cutover was changed.
+
+
+## 2026-12-22 — Revalidate PR #71 CI and canonical workflow safety
+
+- Re-inspected repository metadata: default branch is `main`; repository remains public and the connected GitHub integration reports push permission.
+- Re-inspected PR #48: open, Draft, unmerged; canonical migration head remains `rewrite/rust-backend-20261109` at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Re-inspected PR #71: open, Draft, unmerged; base is the canonical migration branch at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`; feature head is `dc2ba1bc8c05c3192ad0173931495e46b0c471b9`.
+- Re-inspected PR #74: open, Draft, unmerged; exact head `906c80b08eb8af65ac5e20beaca09d3a91049d06`.
+
+### Exact-head CI evidence
+
+- PR #74 exact head `906c80b08eb8af65ac5e20beaca09d3a91049d06`: Rust Engine Checks Run #734, ID `50574669734`, completed SUCCESS. Formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2/8 references, dashboard syntax, and Clippy passed.
+- PR #71 exact head `dc2ba1bc8c05c3192ad0173931495e46b0c471b9`: Rust Engine Checks Run #728, ID `49059750723`, completed SUCCESS. This verifies the least-privilege workflow change on PR #71's feature branch only.
+- No local Cargo commands were run. The progress-document-only commit recorded here is not covered by either exact-head CI run; the workflow path filter does not include root documentation.
+
+### Workflow safety discrepancy — still open
+
+- Re-fetched canonical `.github/workflows/rust-engine.yml` at `rewrite/rust-backend-20261109`. It still declares `contents: write` and `actions: write`, runs in-place `cargo fmt --all` on canonical pushes, and contains bot commit/push and workflow-dispatch steps.
+- Re-fetched the same file at PR #71's feature branch. It declares only `contents: read`, uses `cargo fmt --all -- --check`, and contains no automatic commit, push, or dispatch step.
+- Therefore CI least-privilege is VERIFIED on PR #71 only; the canonical branch remains write-capable until a separately reviewed human integration. This run did not merge or modify PR #48.
+
+### Runtime and acceptance status
+
+- PR #74 Fresh-lane fail-closed queue boundary: VERIFIED by Run #734.
+- PR #71 read-only CI workflow: VERIFIED by Run #728 on its exact feature head; canonical workflow hardening remains PENDING review/integration.
+- Canonical Rust production runtime composition, integrated durable lease-to-paper-commit lifecycle, full Python/Rust semantic parity, OS-process restart/fault recovery, HTTP/API security parity, and the under-100-ms receipt-to-ledger benchmark remain INCOMPLETE or NOT TESTED.
+- Existing lease/queue E2E evidence on stacked PRs uses disposable SQLite fixtures and same-process reopen/ownership simulation; do not describe it as whole-OS-process crash recovery.
+
+### Next task and safety
+
+- Next engineering task: inspect the full canonical-vs-stacked lease/queue diffs and API contracts, then propose the smallest coherent integration that preserves one profile/wallet lease identity through Fresh-only queueing to same-database atomic paper commit. Do not cherry-pick partial code without checking dependencies and tests.
+- No production database, user data, order/fill evidence, secrets, private keys, or seed phrases were accessed. No live trading, signing, broadcasting, paid service, new dependency, merge, deployment, cutover, branch rewrite, or repository-setting change was performed.

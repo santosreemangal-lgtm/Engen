@@ -1,0 +1,149 @@
+# Autonomous Progress
+
+## 2026-12-23 — Reconcile Rust lease, paper-commit, and queue-bootstrap evidence
+
+- Repository: `santosreemangal-lgtm/Engen`.
+- Default branch: `main`.
+- Default-branch HEAD observed: `8d8e9a852a16b6fc8550adbf7809cd63338a2f22`.
+- Canonical migration branch: `rewrite/rust-backend-20261109`.
+- Canonical migration HEAD: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Canonical PR #48: open, Draft, unmerged; head is the canonical migration HEAD above.
+- Audit branch: `audit/rust-lease-paper-integration-map-20261223`.
+- Audit branch base: exact canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Task status: **PARTIAL** — current branch/PR/CI evidence reconciled and recorded; no runtime code was changed because the existing integration work is split across a stacked PR chain and a separate direct-to-canonical safety fix.
+
+### Repository state inspected
+
+- Repository metadata, default branch, all listed branches, latest commits, open PRs, latest Actions runs, canonical PR #48, and PR #74 were inspected through the connected GitHub integration.
+- The repository is public; default branch is `main`.
+- The repository's latest observed push was 2026-12-22. The latest main-branch commit remains dated 2026-12-07; recent Rust work is on Draft feature branches.
+- PR #48 remains the sole canonical Rust migration review and remains Draft/unmerged.
+- PRs #61–#70 form a stacked dependency chain:
+  - #61 durable SignatureStore monitor leases, based directly on canonical PR #48.
+  - #62 MonitorService lease integration, based on #61.
+  - #63 post-scan lease revalidation, based on #62.
+  - #64 paper persistence lease/freshness fence, based on #63.
+  - #65 lease context through the paper-copy runner, based on #64.
+  - #66 terminal reservation evidence preservation, based on #65.
+  - #67 one-shot Fresh-only paper queue bootstrap, based on #66.
+  - #68 mock-RPC paper queue application E2E, based on #67.
+  - #69 lease-loss paper-fill recovery/restart E2E, based on #68.
+  - #70 proportional SELL/full-close ledger-reopen E2E, based on #69.
+- PR #74 is a separate direct child of canonical PR #48. It requires explicit `source_lane == "fresh"` and `paper_copy_eligible == true` at the Rust queue boundary. It is not in the #61–#70 stacked chain.
+- PR #71 (read-only CI workflow permissions), #72 (source-path inventory), and #73 (Python/Rust SQLite schema compatibility) are also separate Draft children of PR #48.
+
+### Files and evidence inspected
+
+- Canonical `Engen-main/Engen-main/rust-engine/PHASE1_AUDIT.md`.
+- Canonical `Engen-main/Engen-main/rust-engine/PHASE2_SOLANA_TRANSACTION_ENGINE.md`.
+- PR #61 changes to `signature_store.rs`: additive durable lease table and owner/expiry operations with disposable-store tests.
+- PR #62 changes to `monitor_service.rs`: opt-in lease-aware service constructor, renewal heartbeat, fail-closed lease-store errors, and service-instance coordination tests.
+- PR #64 changes to `paper_simulator.rs` and `paper_copy_runner.rs`: same-SQLite-file commit lease validation and source-freshness recheck inside the paper persistence transaction; legacy unguarded persistent automatic-copy calls fail closed.
+- PR #67 changes to `main.rs` and `paper_simulator.rs`: bounded, explicit-path `paper-queue-once` composition; no implicit user-data database path.
+- PR #70 E2E test branch and workflow job steps.
+- PR #74 queue-boundary diff and exact-head workflow job steps.
+- PR #71 workflow-security PR body and #72 path-inventory PR body.
+- The older Phase 1/Phase 2 reports explicitly distinguish helper/targeted CI success from full production-runtime parity; their original November audit counts are historical and must not be represented as current counts.
+
+### CI evidence
+
+- PR #74 exact current head: `906c80b08eb8af65ac5e20beaca09d3a91049d06`.
+  - Rust Engine Checks Run #?; Actions run ID `50574669734`, completed SUCCESS on 2026-12-20.
+  - Exact-head job steps passed: Rust formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2 references, selected Python Phase 8 P&L/ROI references, dashboard/backend/browser syntax, and Clippy.
+  - Non-mutating formatted-source artifact and old normalization/dispatch steps were skipped as expected.
+- PR #71 exact current head: `c551dd7fa4ec99019099725a9c551dae46c461ae`.
+  - Rust Engine Checks run ID `50959855517`, completed SUCCESS on 2026-12-22.
+  - This verifies the read-only workflow branch only; canonical PR #48 still has its separate workflow definition until reviewed integration.
+- PR #70 exact current head: `9016eab0a8b3ce065af55b1e334aad88c966973b`.
+  - Rust Engine Checks run ID `47745545589` (Run #723), completed SUCCESS.
+  - Job steps passed formatting, Rust unit/integration tests, read-only RPC smoke, selected Python Phase 2/8 references, dashboard syntax, and Clippy.
+  - PR #72's own evidence states that the ledger-reopen assertions do not prove independent OS-process restart recovery.
+- PR #67, #68, and #69 each have successful completed workflow runs associated with their current branch heads in the repository's commit-workflow lookup. Their individual run IDs were not included in this run's durable summary; do not infer a broader end-to-end acceptance from those successes.
+- No local Cargo commands were run. No workflow was manually dispatched or rerun.
+
+### Integration decision and remaining gaps
+
+The next code change should not be made by copying one isolated branch onto the canonical head. The lease store, service guard, post-scan revalidation, same-database commit fence, runner context, reservation handling, bootstrap, and E2E tests are dependent changes with distinct base SHAs. PR #74's fail-closed queue guard is on a separate canonical child and is not proven to be present in the #67–#70 stack. A partial integration could either omit a safety boundary or claim atomic lease behavior without carrying the same owner/scope/database identity end to end.
+
+The canonical Phase 1 audit and PR #48 description still identify major incomplete areas: full Rust application composition, production HTTP/API and security parity, Python/Rust differential coverage, complete monitoring/recovery integration, operational adapters/CLI parity, and a measured source-receipt-to-paper-ledger-commit latency result under 100 ms. A green targeted Rust workflow does not close those gates.
+
+### Next task
+
+Create a new integration branch from the verified canonical SHA, then reconcile the stacked changes in dependency order with exact commit/tree comparisons and preserve PR #74's explicit Fresh-only eligibility check. Before adding application code, verify that one profile/wallet lease owner and scope are carried unchanged from MonitorService through runner queueing to the same-database atomic paper commit. Add a disposable SQLite E2E test that proves History cannot create orders and that lease loss/staleness cannot commit a fill; run exact-head GitHub Actions before claiming verification. Keep PR #48 and all child PRs Draft/unmerged.
+
+### Safety
+
+- This run inspected repository source and PR metadata only; it did not open or mutate any application database.
+- No application code, tests, existing evidence, or user data were modified.
+- No private keys, seed phrases, signing, transaction broadcasting, live trading, paid API/service, new dependency, repository secret/setting, merge, deployment, force-push, branch deletion, or production cutover was used.
+
+
+## 2026-12-24 — Refresh exact-head repository and CI evidence
+
+- Repository metadata rechecked: public repository; default branch `main`; latest observed default-branch commit remains `8d8e9a852a16b6fc8550adbf7809cd63338a2f22` (2026-12-07).
+- Canonical migration PR #48 re-fetched: open, Draft, unmerged; head branch `rewrite/rust-backend-20261109`; exact head remains `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Existing audit PR #75 re-fetched: open, Draft, unmerged; head `audit/rust-lease-paper-integration-map-20261223`; previous head `3e3ea2b12eda7aaeca64f7eb22dabdd3beb72130`.
+- PRs #61–#70 remain open, Draft, unmerged, with the same stacked base/head dependency sequence recorded above. No branch was merged or rebased.
+- PRs #71–#74 remain open, Draft, unmerged. PR #71 and PR #74 remain separate direct children of the canonical head; neither is integrated into the #61–#70 stack.
+- PR #71 workflow patch was re-inspected: it reduces workflow permissions to `contents: read`, removes the source-rewriting artifact/auto-commit/push/dispatch steps, and retains formatting check, Rust tests, read-only RPC smoke, selected Python reference suites, dashboard syntax, and Clippy.
+- PR #74 queue patch was re-inspected: order creation requires both `source_lane == "fresh"` and `paper_copy_eligible == true`; missing or unknown metadata is rejected. The regression test asserts no queued result and no paper order for missing/unknown metadata.
+- Canonical workflow security remains unresolved until PR #71 is separately reviewed and integrated. The canonical PR #48 workflow still has the previously recorded write permissions and mutating normalization/dispatch step. Do not treat PR #71's green run as hardening of the canonical branch.
+
+### Exact-head GitHub Actions evidence refreshed 2026-12-24
+
+- Canonical PR #48 head `b0df77d2775e4b4280442cf35ea64f40c4292d6b`: Rust Engine Checks Run #437, ID `43449550995`, completed SUCCESS. This is targeted workflow evidence only, not full runtime acceptance.
+- PR #74 head `906c80b08eb8af65ac5e20beaca09d3a91049d06`: Rust Engine Checks Run #734, ID `50574669734`, completed SUCCESS. Job steps verified formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2 and Phase 8 reference tests, dashboard/backend/browser syntax, and Clippy. Artifact generation and the old mutating normalization/dispatch steps were skipped.
+- PR #71 head `c551dd7fa4ec99019099725a9c551dae46c461ae`: Rust Engine Checks Run #735, ID `50959855517`, completed SUCCESS. Job steps verified formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2 and Phase 8 reference tests, dashboard/backend/browser syntax, and Clippy.
+- PR #70 head `9016eab0a8b3ce065af55b1e334aad88c966973b`: Rust Engine Checks Run #723, ID `47745545589`, completed SUCCESS. Its ledger-reopen assertions still do not prove independent OS-process restart recovery.
+- PR #75 previous documentation head `3e3ea2b12eda7aaeca64f7eb22dabdd3beb72130`: no pull_request workflow run was returned. The current documentation-only update is not expected to trigger the Rust workflow because the workflow path filter excludes `docs/**`.
+- No local Cargo commands were run and no workflow was manually dispatched or rerun during this run.
+
+### Decision and next implementation task
+
+- Task status: **PARTIAL**. Current repository, PR heads, exact-head CI and the two relevant safety patches were refreshed. No runtime code was changed because the lease implementation remains a dependent #61–#70 stack while the explicit Fresh-only queue guard remains separate in #74. Cherry-picking only a subset would risk losing lease identity/freshness checks or the fail-closed queue boundary.
+- Next task remains a controlled integration review: compare the full commit/tree changes across #61–#70 and #74 against canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`; establish an integration order that carries one profile/wallet lease owner and scope unchanged through MonitorService, runner, queue and same-database paper commit; then add disposable-SQLite E2E coverage for History rejection and lease-loss/stale-fill prevention. Do not merge or rebase the existing PR chain.
+- Remaining acceptance gaps: complete production Rust runtime composition; full Python/Rust differential parity; HTTP/API and security parity; independent-process restart/fault recovery; full operational adapter/CLI parity; and a measured source-receipt-to-paper-ledger-commit latency result below 100 ms, separated from chain detection.
+- No real database/user data was opened. No application code/tests, secrets, repository settings, or existing audit evidence were deleted or weakened. No paid service, live trading, signing, broadcast, merge, deployment, force-push, branch deletion, or cutover occurred.
+
+
+## 2026-12-25 — Revalidate canonical safety boundary and integration readiness
+
+- Repository metadata rechecked through the connected GitHub integration: public repository, default branch `main`, current default HEAD `8d8e9a852a16b6fc8550adbf7809cd63338a2f22` (commit dated 2026-12-07).
+- Canonical branch `rewrite/rust-backend-20261109` still resolves to `b0df77d2775e4b4280442cf35ea64f40c4292d6b`; PR #48 remains open, Draft, unmerged, and is still the sole canonical migration review.
+- Audit PR #75 remains open, Draft, unmerged; current head before this update: `11a6398e96a698c7cb3a534fdb51a903524a121e`.
+- Direct-child PR #71 remains open, Draft, unmerged at `c551dd7fa4ec99019099725a9c551dae46c461ae`. Its least-privilege workflow change is still not present on canonical.
+- Direct-child PR #74 remains open, Draft, unmerged at `906c80b08eb8af65ac5e20beaca09d3a91049d06`; its fail-closed Fresh eligibility guard is still separate from the #61–#70 lease/E2E stack.
+- PR #73 remains open, Draft, unmerged at `d5ad469a9d7d537af3d6e980d9f79265ba14df32`; it addresses a Python/Rust SQLite schema compatibility regression but does not prove cross-process parity.
+- PRs #61–#70 remain separate stacked Draft work. No merge, rebase, or cherry-pick was performed.
+
+### Fresh exact-head Actions evidence
+
+- Canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`: Rust Engine Checks Run #437, ID `43449550995`, completed SUCCESS.
+- PR #74 exact head `906c80b08eb8af65ac5e20beaca09d3a91049d06`: Rust Engine Checks Run #734, ID `50574669734`, completed SUCCESS.
+- PR #71 exact head `c551dd7fa4ec99019099725a9c551dae46c461ae`: the prior recorded exact-head Run #735, ID `50959855517`, completed SUCCESS. The earlier Run #728 on `dc2ba1bc8c05c3192ad0173931495e46b0c471b9` is not substituted for this newer head.
+- PR #70 exact head `9016eab0a8b3ce065af55b1e334aad88c966973b`: Run #723, ID `47745545589`, completed SUCCESS.
+- PR #75 current pre-update head `11a6398e96a698c7cb3a534fdb51a903524a121e`: no pull_request workflow run returned. The Rust workflow path filter excludes `docs/**`; no tests are claimed for this documentation update.
+- No local Cargo commands were run and no workflow was manually dispatched or rerun.
+
+### Current source-level blockers confirmed
+
+- Canonical `.github/workflows/rust-engine.yml` still declares `contents: write` and `actions: write`, formats Rust files in-place on canonical pushes, and contains an automatic commit/push plus workflow-dispatch step. PR #71 contains a read-only alternative, but canonical is not hardened until a separately reviewed integration.
+- Canonical `Engen-main/Engen-main/rust-engine/src/main.rs` remains a read-only CLI with one-shot wallet scan; it does not start the long-running paper runtime or compose the scheduler, monitor service, paper-copy runner, HTTP/API and shared application services.
+- Canonical `monitor_scheduler.rs` contains Fresh-first/capped-History planning, 1,000-signature history cap, one-process cycle gate and 30-second-to-10-minute 429 backoff helpers. The existence of these helpers does not prove they are wired into a production runtime.
+- Phase 1 audit still identifies production HTTP/API/security, full Python/Rust differential parity, complete runtime composition and operational adapters/CLI as unimplemented or partial. Its original November test counts are historical and not current acceptance evidence.
+- The lease chain's existing same-process SQLite reopen tests are not proof of independent OS-process crash/restart recovery. A separate History-lane zero-order E2E and same-identity lease propagation through MonitorService → queue → atomic ledger commit remain required.
+
+### Decision
+
+- Task status: **PARTIAL**. The current repository, default/canonical heads, relevant open PRs, canonical workflow permissions, CLI/runtime composition, and exact-head CI were rechecked. No application code was changed because the integration stack is still split across dependent Draft PRs and the highest-risk CI permission correction is already isolated in PR #71. Copying a partial stack would risk dropping lease identity, freshness fencing, or the fail-closed Fresh-only boundary.
+- Immediate integration prerequisite: review and separately integrate the read-only workflow correction from PR #71 before allowing canonical-branch automation to execute its current write-capable workflow. Do not merge it automatically.
+- Next implementation task after that human-reviewed prerequisite: create a fresh integration branch from the then-current canonical head; reconcile #61–#70 plus #74 in dependency order; add a disposable-SQLite, independent-process E2E proving History creates zero orders, lease loss/staleness cannot commit fills, and restart does not duplicate fills.
+- Remaining gates: production Rust runtime/API composition and security parity; full Python/Rust behavioral parity; process-level recovery/fault E2E; operational adapter/CLI parity; and measured source-receipt-to-paper-ledger-commit latency below 100 ms, separately from chain detection.
+
+### Safety and execution record
+
+- Files changed in this run: `docs/AUTONOMOUS_PROGRESS.md` only.
+- Base SHA: `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Feature/audit branch: `audit/rust-lease-paper-integration-map-20261223`.
+- No application tests run locally; no Actions run exists for the documentation-only head at the time of this update.
+- No application database or user data opened or modified. No live trading, signing, broadcasting, key/seed handling, secrets, paid API/service, new dependency, repository settings change, merge, deployment, force-push, branch deletion, or cutover.

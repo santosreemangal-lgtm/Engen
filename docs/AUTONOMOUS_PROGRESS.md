@@ -164,3 +164,42 @@ Perform a fresh file-by-file inventory at the current canonical branch HEAD: enu
 
 - Next engineering task: inspect the full canonical-vs-stacked lease/queue diffs and API contracts, then propose the smallest coherent integration that preserves one profile/wallet lease identity through Fresh-only queueing to same-database atomic paper commit. Do not cherry-pick partial code without checking dependencies and tests.
 - No production database, user data, order/fill evidence, secrets, private keys, or seed phrases were accessed. No live trading, signing, broadcasting, paid service, new dependency, merge, deployment, cutover, branch rewrite, or repository-setting change was performed.
+
+
+## 2026-12-27 — Pin third-party actions on the read-only Rust CI branch
+
+- Repository re-inspected through the connected GitHub integration: `santosreemangal-lgtm/Engen`, public, default branch `main`.
+- Canonical migration PR #48 remains open, Draft, unmerged at `rewrite/rust-backend-20261109`, exact head `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #71 remains the dedicated read-only CI hardening branch, open, Draft, unmerged; this update is on its existing feature branch, not on PR #48.
+- PR #75 remains open, Draft, unmerged at `18aa14bf7484e93bf0f28dc393786e48e3adbd9b`.
+- PRs #61–#70 remain open, Draft, unmerged as a strictly stacked dependency chain; PRs #71–#74 remain separate direct children of canonical PR #48.
+
+### Change made
+
+- File: `.github/workflows/rust-engine.yml`.
+- Kept `permissions: contents: read`, check-only formatting, and the existing test/lint steps from the already-verified PR #71 workflow.
+- Replaced floating action tags with immutable commit references:
+  - `actions/checkout`: `11bd71901bbe5b1630ceea73d27597364c9af683`, resolved from upstream tag `v4.2.2`.
+  - `dtolnay/rust-toolchain`: `e3de266d830a87de7ef0d2a8fd0427848d6e58f1`, resolved from upstream `stable` branch on 2026-12-10; GitHub reports this commit signature as verified.
+- No workflow commands, test scope, permission grants, or application files were expanded.
+
+### Source verification and CI
+
+- Upstream GitHub API confirmed the checkout `v4.2.2` ref resolves to the pinned commit above.
+- Upstream GitHub API confirmed the rust-toolchain `stable` branch resolves to the pinned commit above and reports a valid signature.
+- Before this change, PR #71 exact head `c551dd7fa4ec99019099725a9c551dae46c461ae` had Rust Engine Checks Run #735, ID `50959855517`, completed SUCCESS. Steps included rustfmt check, `cargo test --all-targets`, read-only RPC smoke, selected Python reference tests, dashboard syntax checks, and Clippy.
+- New workflow commit: `87542ea7e3c32bf210f893711899a9e6f659aa34`.
+- New exact-head CI: **PENDING** at documentation time. No local Cargo tests were run. Do not extend Run #735's success claim to the new commit.
+
+### Remaining limitations
+
+- This change updates only PR #71's feature branch. Canonical PR #48 still has its original write-capable workflow until a separately reviewed integration; this run did not change or merge it.
+- Immutable pinning improves action reference stability but does not replace review of upstream action source or a separate dependency-update process.
+- Runtime composition, full Rust HTTP/API and security parity, cross-process restart recovery, complete Python/Rust parity, and the measured under-100-ms source-receipt-to-paper-ledger-commit target remain incomplete or unverified.
+- No application database or user data was accessed. No live trading, signing, broadcast, secrets, paid service, merge, deployment, or cutover occurred.
+
+### Next task
+
+- Inspect the new PR #71 exact-head workflow result and its job steps. If successful, retain the CI-hardening evidence as a separate review item.
+- Then continue the canonical Rust runtime acceptance work in dependency order, beginning with a complete lease-identity path through MonitorService, queue, and atomic paper commit; do not cherry-pick a partial stack or claim process-level recovery from same-process reopen tests.
+- Keep PR #48 and all migration PRs Draft and unmerged.

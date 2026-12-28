@@ -147,3 +147,34 @@ Create a new integration branch from the verified canonical SHA, then reconcile 
 - Feature/audit branch: `audit/rust-lease-paper-integration-map-20261223`.
 - No application tests run locally; no Actions run exists for the documentation-only head at the time of this update.
 - No application database or user data opened or modified. No live trading, signing, broadcasting, key/seed handling, secrets, paid API/service, new dependency, repository settings change, merge, deployment, force-push, branch deletion, or cutover.
+
+
+## 2026-12-28 — Verify pinned CI run and Python/Rust fill-schema compatibility
+
+- Repository metadata rechecked: public repository; default branch `main`; latest default-branch HEAD observed as `8d8e9a852a16b6fc8550adbf7809cd63338a2f22`.
+- Canonical migration review PR #48 remains open, Draft, unmerged. Its head branch `rewrite/rust-backend-20261109` remains at exact SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`; its base is `feature/engen-vision-core-20261108` at `7c4d274b214d197b89fd6745305861156684d227`.
+- PR #71 remains open, Draft, unmerged; exact head `a423c0aed3306a88567eb8a4844040655d0ecfd1`.
+- PR #73 remains open, Draft, unmerged; exact head `d5ad469a9d7d537af3d6e980d9f79265ba14df32`.
+- PR #75 remains open, Draft, unmerged; audit branch head before this update `18aa14bf7484e93bf0f28dc393786e48e3adbd9b`.
+- PRs #61–#70 remain open, Draft, unmerged, with the same dependency chain and exact base/head branch sequence recorded in the prior entries. PR #74 remains a separate direct child of the canonical migration head. No PR was merged, rebased, or retargeted.
+
+### Exact-head CI results newly verified
+
+- PR #71 exact head `a423c0aed3306a88567eb8a4844040655d0ecfd1`: Rust Engine Checks run ID `52052142344` (Run #737) completed **SUCCESS**. Every job step succeeded, including both immutable action checkouts, rustfmt check, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2 and Phase 8 reference tests, dashboard syntax checks, and Clippy. This verifies PR #71's feature branch only; canonical PR #48 still retains its separate workflow until reviewed integration.
+- PR #73 exact head `d5ad469a9d7d537af3d6e980d9f79265ba14df32`: Rust Engine Checks run ID `49458209780` completed **SUCCESS**. Rust formatting, Rust unit/integration tests, public read-only RPC smoke, selected Python Phase 2 and Phase 8 reference tests, dashboard syntax checks, and Clippy succeeded. The mutating normalization/dispatch steps were skipped as configured on this PR's workflow. This validates the narrow temporary-SQLite regression for explicit legacy fill columns after Rust's additive fee columns; it does not prove bidirectional cross-process Python/Rust compatibility.
+- No local Cargo/Python commands were run. No manual workflow dispatch or rerun was performed.
+
+### Current findings and decision
+
+- PR #71's least-privilege, immutable-action workflow is now verified at its exact latest head. It remains separate from canonical PR #48; canonical workflow security is therefore still unresolved on the canonical branch.
+- PR #73's Python fill INSERT compatibility fix and disposable temporary-database regression are verified at its exact head. It addresses one concrete schema-evolution defect but does not establish full semantic parity or independent OS-process recovery.
+- The canonical Rust runtime remains incomplete: the Phase 1 audit describes a CLI/one-shot scan rather than an assembled long-running application with HTTP/API, monitoring scheduler, paper-copy runner, and shared services. Full differential parity, independent-process lease/fill recovery, operational adapter parity, and measured receipt-to-ledger latency below 100 ms remain unaccepted.
+- Task status: **PARTIAL**. CI evidence was refreshed and two feature-branch acceptance slices are now verified. No runtime code was changed because the next integration change depends on carrying lease identity and fail-closed Fresh eligibility together across the stacked #61–#70 chain plus separate PR #74; current evidence is insufficient to safely transplant a partial stack.
+- Next task: create a disposable integration branch from the then-current canonical SHA; reconcile PRs #61–#70 and #74 in dependency order, verifying unchanged lease owner/scope/database identity from MonitorService through queue to atomic paper commit. Add independent-process SQLite restart/fault tests proving History creates zero orders and stale/lease-lost work cannot commit. Keep all PRs Draft/unmerged.
+
+### Files and execution record
+
+- File changed: `docs/AUTONOMOUS_PROGRESS.md` only on audit branch `audit/rust-lease-paper-integration-map-20261223`.
+- Audit branch base remains canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- Documentation-only update; no new workflow run is expected or claimed.
+- No application database or user data was opened or modified. No secrets, signing, broadcasting, live trading, paid service, dependency addition, repository settings change, merge, deployment, force-push, branch deletion, or production cutover occurred.

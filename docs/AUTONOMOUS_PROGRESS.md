@@ -178,3 +178,56 @@ Create a new integration branch from the verified canonical SHA, then reconcile 
 - Audit branch base remains canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
 - Documentation-only update; no new workflow run is expected or claimed.
 - No application database or user data was opened or modified. No secrets, signing, broadcasting, live trading, paid service, dependency addition, repository settings change, merge, deployment, force-push, branch deletion, or production cutover occurred.
+
+
+## 2026-12-29 — Refresh exact-head lease-chain CI and canonical runtime findings
+
+- Repository metadata rechecked through the connected GitHub integration on 2026-12-29.
+- Repository is public; default branch is `main`; current main HEAD remains `8d8e9a852a16b6fc8550adbf7809cd63338a2f22` (latest main commit dated 2026-12-07).
+- Canonical migration branch `rewrite/rust-backend-20261109` remains at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #48 remains open, Draft, unmerged. Its head SHA matches the canonical branch.
+- PR #75 remains open, Draft, unmerged, based on the canonical branch. This progress update is on the existing PR #75 branch; no new branch or PR was created.
+- PR #71 current head is `a423c0aed3306a88567eb8a4844040655d0ecfd1`; PR #74 current head is `906c80b08eb8af65ac5e20beaca09d3a91049d06`.
+- Open PRs #61–#70 remain a stacked dependency chain with the exact bases/heads listed in the earlier audit. PR #74, #71, #72 and #73 remain separate direct children of canonical PR #48.
+
+### Exact-head Actions evidence refreshed 2026-12-29
+
+The connected GitHub commit-workflow lookup returned completed SUCCESS for each listed exact head:
+
+| PR / ref | Exact head SHA | Actions run ID | Result |
+|---|---|---:|---|
+| Canonical #48 | `b0df77d2775e4b4280442cf35ea64f40c4292d6b` | `43449550995` | SUCCESS |
+| #61 | `ac074e5ab96d2b942cb343c8e428f5b8ff17affa` | `45540870698` | SUCCESS |
+| #62 | `42be639b875e196cdf8b6343117f099cd0189400` | `45749579835` | SUCCESS |
+| #63 | `c48eaf1362c75ae8de9ed93cc125dfd60092e2b6` | `45935996720` | SUCCESS |
+| #64 | `aafeac25763670f4c48d18f619862c1818d99636` | `46109123852` | SUCCESS |
+| #65 | `0e26fe9451b3b019d1ba32b3a07828a5fc5694f2` | `46110796751` | SUCCESS |
+| #66 | `98c0eadc4ef6a495dbc0a58243deae32e7e02f94` | `46220477120` | SUCCESS |
+| #67 | `30761666048d01c1935cdc63ec5bdf462c9ff017` | `46351008496` | SUCCESS |
+| #68 | `08b1d2140ca518a13f306a1588dbb4a350ba95a8` | `46570935093` | SUCCESS |
+| #69 | `15686203454bc0db48dfe8b3935d11d4b501a6e8` | `46805260263` | SUCCESS |
+| #70 | `9016eab0a8b3ce065af55b1e334aad88c966973b` | `47745545589` | SUCCESS |
+| #71 | `a423c0aed3306a88567eb8a4844040655d0ecfd1` | `52052142344` | SUCCESS |
+| #74 | `906c80b08eb8af65ac5e20beaca09d3a91049d06` | `50574669734` | SUCCESS |
+
+These are targeted CI results for the listed branch heads. They do not prove that the stacked PRs have been integrated into the canonical branch, nor do they prove full production runtime acceptance. No local Cargo command was run in this GitHub-only run.
+
+### Current canonical safety and runtime findings
+
+- The canonical `.github/workflows/rust-engine.yml` was fetched from the canonical ref. It still declares `contents: write` and `actions: write`, includes a canonical-push rustfmt mutation/artifact path, and can commit/push normalized source plus dispatch another workflow. PR #71's read-only workflow remains a separate Draft child; its successful run does not alter canonical workflow permissions.
+- The canonical Phase 1 audit file was re-read. It explicitly records no Rust HTTP/API server and no single production bootstrap composing API, profile/paper services, scheduler, wallet scanning, transaction processing, stores and paper-copy runner. The report's audit date/head are historical (2026-11-10); treat its findings as a baseline and revalidate any claimed implementation against current source before acceptance.
+- PR #67 supplies a bounded explicit-path `paper-queue-once` bootstrap on its feature branch, not a continuous production application runtime on the canonical branch.
+- PR #74's queue boundary explicitly requires `source_lane == "fresh"` and `paper_copy_eligible == true`; its exact-head CI passed. It remains separate from the #61–#70 stack.
+- The dependency chain has exact-head green CI on every listed PR #61–#70. This is stronger evidence than previously recorded, but each PR is still open/Draft and the chain is not part of canonical PR #48. Do not cherry-pick only selected pieces or retarget branches without a reviewed integration plan.
+
+### Task decision
+
+- Task status: **PARTIAL**. Repository, branch/PR topology, canonical workflow, audit baseline, and exact-head CI for the lease chain were refreshed. The most recent CI result for PR #71 (run `52052142344`) is SUCCESS on its current head.
+- No runtime code was changed. A safe code integration requires full file-level reconciliation across the dependent PR stack and proof that the same profile/wallet scope, owner token, database identity, source freshness and Fresh-lane eligibility are carried from MonitorService through the runner to the atomic ledger commit. Green CI on separate stacked branches does not by itself establish this invariant.
+- Next implementation task: create a new feature branch from the verified canonical SHA only after completing a full commit/tree and file-level integration plan for PRs #61–#70 plus PR #74. Preserve the explicit Fresh-only guard and add disposable-SQLite tests for History rejection, lease loss, stale-source rejection, and duplicate-fill prevention. Do not merge any PR.
+- Remaining acceptance gaps: production Rust application composition and HTTP/API/security parity; full Python/Rust differential coverage; complete retry/backoff and recovery matrix; independent process restart/fault proof at the integrated application boundary; and a measured under-100ms local receipt-to-ledger-commit benchmark separated from chain detection.
+
+### Safety
+
+- No user or production database was opened, modified, migrated, or deleted.
+- No private key, seed phrase, signing, broadcasting, live trading, paid API/service, new dependency, secret/setting change, merge, deployment, force-push, branch deletion, or cutover occurred.

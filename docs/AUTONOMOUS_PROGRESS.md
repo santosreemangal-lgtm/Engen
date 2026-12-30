@@ -231,3 +231,55 @@ These are targeted CI results for the listed branch heads. They do not prove tha
 
 - No user or production database was opened, modified, migrated, or deleted.
 - No private key, seed phrase, signing, broadcasting, live trading, paid API/service, new dependency, secret/setting change, merge, deployment, force-push, branch deletion, or cutover occurred.
+
+
+## 2026-12-30 — Revalidate canonical source, PR topology, and exact-head Actions
+
+- Repository metadata was fetched through the connected GitHub integration. Repository remains public; default branch is `main`; latest observed push is `2026-12-29T03:10:59Z`.
+- Default-branch HEAD remains `8d8e9a852a16b6fc8550adbf7809cd63338a2f22` (commit dated 2026-12-07). No newer default-branch commit was returned.
+- Canonical branch `rewrite/rust-backend-20261109` remains at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`. PR #48 is still open, Draft, unmerged, and mergeable according to current PR metadata. No merge or retarget action was taken.
+- PR #75 remains open and Draft, based on the canonical SHA above. Its previous head before this documentation update was `63b6b2f343598daf2d29a61629a094265210a3f3`.
+- PRs #61–#70 remain open/Draft and form the previously recorded sequential base/head chain. PRs #71, #73, #74 and #75 remain open/Draft direct children of canonical PR #48. No PR was merged or retargeted.
+
+### Exact-head GitHub Actions rechecked on 2026-12-30
+
+The connected GitHub commit-workflow lookup returned completed SUCCESS for each current PR head:
+
+| PR | Exact head SHA | Actions run ID | Result |
+|---|---|---:|---|
+| #61 | `ac074e5ab96d2b942cb343c8e428f5b8ff17affa` | `45540870698` | SUCCESS |
+| #62 | `42be639b875e196cdf8b6343117f099cd0189400` | `45749579835` | SUCCESS |
+| #63 | `c48eaf1362c75ae8de9ed93cc125dfd60092e2b6` | `45935996720` | SUCCESS |
+| #64 | `aafeac25763670f4c48d18f619862c1818d99636` | `46109123852` | SUCCESS |
+| #65 | `0e26fe9451b3b019d1ba32b3a07828a5fc5694f2` | `46110796751` | SUCCESS |
+| #66 | `98c0eadc4ef6a495dbc0a58243deae32e7e02f94` | `46220477120` | SUCCESS |
+| #67 | `30761666048d01c1935cdc63ec5bdf462c9ff017` | `46351008496` | SUCCESS |
+| #68 | `08b1d2140ca518a13f306a1588dbb4a350ba95a8` | `46570935093` | SUCCESS |
+| #69 | `15686203454bc0db48dfe8b3935d11d4b501a6e8` | `46805260263` | SUCCESS |
+| #70 | `9016eab0a8b3ce065af55b1e334aad88c966973b` | `47745545589` | SUCCESS |
+| #71 | `a423c0aed3306a88567eb8a4844040655d0ecfd1` | `52052142344` | SUCCESS |
+| #73 | `d5ad469a9d7d537af3d6e980d9f79265ba14df32` | `49458209780` | SUCCESS |
+| #74 | `906c80b08eb8af65ac5e20beaca09d3a91049d06` | `50574669734` | SUCCESS |
+
+The workflow-run endpoint returned one completed SUCCESS run for each listed exact head. This is feature-branch evidence only; it does not establish that these changes coexist on the canonical branch or that the full production runtime is accepted. The latest repository Actions list also shows Run #737 (`52052142344`) completed SUCCESS and the earlier run on intermediate commit `87542ea7e3c32bf210f893711899a9e6f659aa34` was cancelled; the successful run is on PR #71's current head, not that intermediate commit.
+
+### Source and audit revalidation
+
+- Canonical `Engen-main/Engen-main/rust-engine/src/main.rs` was fetched at the canonical branch. It remains a read-only CLI with `scan-wallet-once`, transaction classification and configuration/validation commands. It does not provide a long-running production application bootstrap. Its fetched blob SHA was `8abe37b3d71b75bf3231ea40b7570a79ad635589`.
+- Canonical `.github/workflows/rust-engine.yml` was fetched again. It still declares `contents: write` and `actions: write`, runs `cargo fmt --all` on canonical pushes, and includes an automatic commit/push and workflow-dispatch step. PR #71's read-only workflow remains separate and has not changed the canonical file.
+- `PHASE1_AUDIT.md` and `PHASE2_SOLANA_TRANSACTION_ENGINE.md` were re-read. Both are dated 2026-11-10 and audit an earlier source SHA `06bceb284d57d29ff5f27d9ffd8c47dd8616ee01`; treat their module counts and test counts as historical baseline, not current-head proof. Their findings that HTTP/API composition and full differential parity were incomplete remain consistent with the current `main.rs` and canonical workflow inspection.
+- PR #67's one-shot paper queue entrypoint is still not equivalent to a continuously running production application. PR #74's fail-closed lane guard remains a separate child branch. The stacked PRs must not be described as integrated merely because their individual CI runs pass.
+
+### Decision and next task
+
+- Task status: **PARTIAL**. Current repository metadata, default/canonical heads, PR states, exact-head Actions for #61–#70/#71/#73/#74, canonical CLI source and canonical workflow were rechecked.
+- No application code was changed. The source tree and PR diffs show a multi-PR dependency chain with lease identity, same-database transaction fencing, runner propagation, reservation evidence, one-shot bootstrap, E2E recovery, proportional SELL, and a separate Fresh-only eligibility guard. A safe integration needs a complete file-level merge-base/diff reconciliation; applying only selected PR patches through the Contents API would risk losing cross-file invariants. No such integration was attempted.
+- Next implementation task: perform a complete file-level integration plan for #61–#70 plus #74, then create a new canonical-based feature branch only when every changed path and dependency is reconciled. Add integrated disposable-SQLite tests proving History produces zero orders, stale/lease-lost work cannot commit, and independent-process restart cannot duplicate fills. Keep all PRs Draft/unmerged.
+- Remaining gates: canonical CI least-privilege hardening; production Rust HTTP/API and application bootstrap; complete Python/Rust behavioral parity; integrated process-level fault/restart recovery; operational adapters/CLI parity; and measured source-receipt-to-paper-ledger-commit latency below 100 ms separately from chain detection.
+
+### Files and safety record
+
+- File changed in this run: `docs/AUTONOMOUS_PROGRESS.md` only, on existing audit branch `audit/rust-lease-paper-integration-map-20261223`.
+- Branch base: canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- This is a documentation-only update. No application tests or local Cargo/Python commands were run, and no CI run is claimed for this documentation commit.
+- No user/production database was opened or modified. No live trading, signing, broadcasting, private-key/seed handling, secret collection, paid API/service, new dependency, repository settings change, merge, deployment, force-push, branch deletion, or cutover occurred.

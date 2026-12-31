@@ -283,3 +283,59 @@ The workflow-run endpoint returned one completed SUCCESS run for each listed exa
 - Branch base: canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
 - This is a documentation-only update. No application tests or local Cargo/Python commands were run, and no CI run is claimed for this documentation commit.
 - No user/production database was opened or modified. No live trading, signing, broadcasting, private-key/seed handling, secret collection, paid API/service, new dependency, repository settings change, merge, deployment, force-push, branch deletion, or cutover occurred.
+
+
+## 2026-12-31 — Reconcile lease-to-paper PR file overlap and refresh current repository state
+
+- Current repository metadata was re-fetched through the connected GitHub integration. Repository is public; default branch remains `main`; latest observed push is `2026-12-30T03:07:43Z`.
+- Verified default branch ref: `main` at `8d8e9a852a16b6fc8550adbf7809cd63338a2f22`.
+- Verified canonical migration ref: `rewrite/rust-backend-20261109` at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #48 remains open and is the sole canonical Rust migration PR. Its body explicitly states that it is Draft-only and requires complete runtime, parity, recovery and security acceptance before merge/cutover.
+- PR #75 remains open, Draft and based on the canonical branch. Its previous head before this update was `840ca49947a51fbeac98b50517e67760907cc6b2`.
+
+### Exact-head Actions refresh
+
+- Canonical PR #48 head `b0df77d2775e4b4280442cf35ea64f40c4292d6b`: Run #437 / ID `43449550995`, completed SUCCESS.
+- PR #71 head `a423c0aed3306a88567eb8a4844040655d0ecfd1`: Run #737 / ID `52052142344`, completed SUCCESS.
+- PR #75 head `840ca49947a51fbeac98b50517e67760907cc6b2`: no matching pull_request workflow run returned. This documentation update is not represented as tested application code.
+
+### File-level overlap inventory for PRs #61–#70 and #74
+
+The GitHub PR changed-file API was queried for every PR in the lease-to-paper chain and the separate Fresh-only guard. The exact changed paths are:
+
+| PR | Changed source paths |
+|---|---|
+| #61 | `rust-engine/src/signature_store.rs` |
+| #62 | `rust-engine/src/monitor_service.rs` |
+| #63 | `rust-engine/src/monitor_service.rs` |
+| #64 | `rust-engine/src/paper_copy_runner.rs`, `paper_simulator.rs` |
+| #65 | `rust-engine/src/monitor_service.rs`, `paper_copy_runner.rs`, `paper_simulator.rs` |
+| #66 | `rust-engine/src/paper_simulator.rs` |
+| #67 | `rust-engine/src/main.rs`, `paper_simulator.rs` |
+| #68 | `rust-engine/src/main.rs` |
+| #69 | `rust-engine/src/main.rs` |
+| #70 | `rust-engine/src/main.rs` |
+| #74 | `rust-engine/src/paper_copy_runner.rs` |
+
+This establishes the concrete overlap points: #62/#63/#65 modify MonitorService; #64/#65/#66/#67 modify paper simulator/runner; #67/#68/#69/#70 successively modify main.rs; and #74 independently changes the same paper queue boundary touched by #64/#65. The PRs also modify the shared progress document and, for #62–#65, Phase 2 audit text. No code was transplanted because overlapping files require ordered patch reconciliation and full-file review, not isolated cherry-picks.
+
+### Source-level observations
+
+- Canonical `rust-engine/src/main.rs` was fetched in full at the canonical ref. It provides help/version/config checks, address/signature validation, transaction classification, and explicit-path `scan-wallet-once`. It does not start a continuous MonitorService, scheduler, HTTP/API server, or composed production paper-copy runtime.
+- Canonical `.github/workflows/rust-engine.yml` was fetched in full. It still has `contents: write` and `actions: write`; canonical push can run rustfmt mutation, commit/push normalized Rust sources, and dispatch another workflow. PR #71's read-only workflow remains a separate child branch and does not change canonical permissions.
+- The canonical Phase 1 audit is dated 2026-11-10 and audited an earlier SHA. Its architecture gaps are historical evidence; current `main.rs` and workflow were separately re-fetched and remain consistent with the missing production bootstrap and CI least-privilege findings.
+- PR #61's patch adds durable SQLite monitor leases and an OS-process contention test. PR #62 adds lease-aware MonitorService lifecycle/heartbeat. PR #64/#65 add lease-aware paper queue/commit propagation. PR #69 adds stale-owner rejection and successor recovery to an E2E test. PR #70 extends that test with proportional SELL and retry idempotency. PR #74 independently makes missing/unknown lane metadata fail closed.
+- Important limitation: the #69/#70 restart scenario reopens stores/ledger in the same test process. It is not by itself proof that the complete MonitorService-to-ledger flow recovers across independently restarted OS processes. PR #61's child-process test proves lease claim exclusivity only, not the full paper-fill path.
+
+### Decision and next task
+
+- Task status: **PARTIAL**. Repository refs, canonical source/workflow, PR #48/#75 state, exact-head runs for #48/#71, and changed-file overlap for #61–#70/#74 were verified.
+- No runtime code was changed. The file overlap inventory shows why a blind transplant is unsafe: multiple dependent patches touch the same MonitorService, paper simulator, paper-copy runner, and main.rs files, while #74 independently modifies the same queue boundary. The available GitHub connector exposes individual file patches but this run did not establish a complete, tested merged tree for the entire stack.
+- Next task: retrieve and reconcile every changed-file patch in dependency order against the exact canonical base, construct a complete proposed tree on a new canonical-based feature branch, then add an integrated disposable-SQLite OS-process test proving Fresh-only queueing, History zero-order behavior, stale/lease-lost commit rejection, and no duplicate fill after an actual child-process restart. Keep PR #48 and all child PRs Draft/unmerged.
+- Remaining acceptance gaps: canonical CI least-privilege workflow; complete Rust production bootstrap and HTTP/API/security parity; full Python/Rust differential parity; integrated independent-process fault/restart recovery; complete retry/backoff matrix; and measured local source-receipt-to-paper-ledger-commit latency under 100 ms, separately from chain detection.
+
+### Files and safety record
+
+- This run changes only `docs/AUTONOMOUS_PROGRESS.md` on existing audit branch `audit/rust-lease-paper-integration-map-20261223`, based on canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- No local Cargo/Python commands were run. No CI run is claimed for this documentation commit.
+- No real/user database, user data, private key, seed phrase, secret, live-trading capability, signing, broadcasting, paid service, dependency, repository setting, merge, deployment, force-push, branch deletion, or production cutover was used or changed.

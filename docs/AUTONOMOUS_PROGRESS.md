@@ -339,3 +339,51 @@ This establishes the concrete overlap points: #62/#63/#65 modify MonitorService;
 - This run changes only `docs/AUTONOMOUS_PROGRESS.md` on existing audit branch `audit/rust-lease-paper-integration-map-20261223`, based on canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
 - No local Cargo/Python commands were run. No CI run is claimed for this documentation commit.
 - No real/user database, user data, private key, seed phrase, secret, live-trading capability, signing, broadcasting, paid service, dependency, repository setting, merge, deployment, force-push, branch deletion, or production cutover was used or changed.
+
+
+
+## 2027-01-01 — Revalidate repository heads, production bootstrap, and exact-head CI
+
+- Repository metadata was fetched again from GitHub. Repository remains public; default branch is `main`; latest push timestamp is `2026-12-31T03:17:26Z`.
+- Default branch HEAD remains `8d8e9a852a16b6fc8550adbf7809cd63338a2f22` (commit dated 2026-12-07). The latest repository commit listing still places this SHA at the head of `main`; recent Rust work remains on Draft feature branches.
+- Canonical migration branch `rewrite/rust-backend-20261109` remains at `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- PR #48 remains open, Draft, unmerged, based on `feature/engen-vision-core-20261108`; its head is the canonical migration SHA above.
+- PR #75 remains open, Draft, unmerged, based on the canonical branch. Its previous head was `13045b4010e81ded7f7d5b63d730df46be5234ae`; this update is on the existing audit branch only.
+- PRs #61–#70 and #71–#74 remain open and Draft in the current open-PR listing. No branch was merged, rebased, deleted, or force-updated.
+
+### Exact-head CI evidence refreshed 2027-01-01
+
+- Canonical PR #48 head `b0df77d2775e4b4280442cf35ea64f40c4292d6b`: Rust Engine Checks run ID `43449550995`, conclusion SUCCESS.
+- PR #69 head `15686203454bc0db48dfe8b3935d11d4b501a6e8`: Rust Engine Checks run ID `46805260263`, conclusion SUCCESS.
+- PR #70 head `9016eab0a8b3ce065af55b1e334aad88c966973b`: Rust Engine Checks run ID `47745545589`, conclusion SUCCESS.
+- PR #71 head `a423c0aed3306a88567eb8a4844040655d0ecfd1`: Rust Engine Checks run ID `52052142344`, conclusion SUCCESS.
+- PR #73 head `d5ad469a9d7d537af3d6e980d9f79265ba14df32`: Rust Engine Checks run ID `49458209780`, conclusion SUCCESS.
+- PR #74 head `906c80b08eb8af65ac5e20beaca09d3a91049d06`: Rust Engine Checks run ID `50574669734`, conclusion SUCCESS.
+- These are separate branch/head runs. They do not prove a combined integration build or complete production parity. No workflow was manually dispatched or rerun in this run.
+
+### Canonical source verification
+
+- Canonical `Engen-main/Engen-main/rust-engine/src/main.rs` was fetched at the exact canonical ref. Its commands are help/version/config checks, public wallet/signature validation, transaction classification, and explicit-path `scan-wallet-once`. It does not construct the long-running production composition that starts MonitorService, schedules Fresh-first/capped-History cycles, propagates the durable profile/wallet lease through the queue, and serves the dashboard HTTP/API.
+- Canonical `.github/workflows/rust-engine.yml` was fetched in full. It still declares `contents: write` and `actions: write`; its canonical-push path can run rustfmt mutation, commit/push normalized source, and dispatch another workflow. PR #71's least-privilege replacement is a separate Draft branch and is not yet canonical.
+- Canonical `SignatureStore` contains the underlying signature persistence, lane, and claim primitives, but the separate PR #61/#62/#64/#65/#67–#70 changes are not present in the canonical source head as one integrated runtime.
+
+### Recovery-test interpretation
+
+- PR #69's E2E patch expires/reclaims a lease, reopens the ledger using a new simulator instance, rejects the stale owner's commit, allows a successor owner to complete the pending paper order, and checks idempotency after another ledger reopen.
+- PR #70 extends the ledger-reopen path with proportional SELL/full-close assertions.
+- These tests reopen SQLite and simulator objects in the same test process. They do not establish that the complete MonitorService → queue → paper-ledger path survives an actual independent OS-process termination/restart.
+- PR #61 separately adds a child-process lease-contention/reclaim test. That establishes a narrower lease primitive property, not full child-process paper-fill recovery.
+
+### Decision and next task
+
+- Task status: **PARTIAL**. Current repository metadata, exact default/canonical heads, open PR state, canonical CLI/workflow files, and exact-head CI for #48/#69/#70/#71/#73/#74 were refreshed.
+- No application code was changed. The inspected canonical entrypoint remains one-shot and the complete lease-to-ledger implementation remains split across dependent Draft branches. Applying only part of the stack would risk dropping lease owner/scope identity, source freshness fencing, or the separate Fresh-only eligibility boundary.
+- Next engineering task: build a complete proposed integration tree from the verified canonical SHA by reconciling the #61–#70 stack and #74's queue guard in dependency order. Do not transplant patches until the full changed-file sequence and shared interfaces are reconciled. Then add a disposable-SQLite child-process E2E for the complete paper-fill path: History must create zero orders; stale or lease-lost owners must not commit; successor recovery must not duplicate fills.
+- Remaining acceptance gates: least-privilege canonical CI; complete long-running Rust runtime/bootstrap; dashboard HTTP/API and security parity; full Python/Rust differential coverage; complete retry/backoff/fault-recovery matrix; and a measured local source-receipt-to-paper-ledger-commit latency below 100 ms, separate from chain detection.
+
+### Files, commands, and safety
+
+- File changed: `docs/AUTONOMOUS_PROGRESS.md` only, on `audit/rust-lease-paper-integration-map-20261223`, whose base is canonical SHA `b0df77d2775e4b4280442cf35ea64f40c4292d6b`.
+- GitHub API reads used: repository metadata, branch list, open pull requests, latest commits, latest Actions runs, exact-commit workflow-run lookups, canonical source files, and PR diffs.
+- No local Cargo/Python test command was run. No CI run is claimed for this documentation commit.
+- No application database or user data was opened or modified. No live trading, signing, broadcasting, private-key/seed handling, secret collection, paid service, new dependency, repository-setting change, merge, deployment, force-push, branch deletion, or production cutover occurred.
